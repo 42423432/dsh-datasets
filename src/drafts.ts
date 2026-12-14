@@ -14,11 +14,12 @@ import {
 } from './rules.js'
 import type { Store, Draft, Dataset, Example } from './store.js'
 import type { FetchPage } from './capture.js'
+import { discover, proposeRepair, quality } from './suggest.js'
 
 export const previewInput = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   entry_urls: z.array(z.url()).min(1).max(20).optional(),
-  field_intents: z.array(z.string()).optional(),
+  field_intents: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
   dataset_id: z.string().optional(),
   draft_id: z.string().optional(),
   source_id: z.string().optional(),
@@ -40,7 +41,8 @@ const exampleSpec = z
 export const reviseInput = z.object({
   draft_id: z.string(),
   expected_revision: z.int(),
-  candidate_config: configSpec,
+  candidate_config: configSpec.optional(),
+  use_suggestion: z.boolean().optional(),
   examples: z.array(exampleSpec).default([]),
   repair_id: z.string().optional(),
 })
@@ -89,6 +91,7 @@ export async function preview(
     repair_id: input.repair_id,
   }
   const start = draft.revision
+  if (input.field_intents) draft.intents = input.field_intents
   const snaps: Snap[] = []
   const diagnostics: string[] = []
   if (input.repair_id) {
@@ -128,6 +131,7 @@ export async function preview(
         'Preview limit: three pages per source',
       )
       const render = input.render ?? (role === 'list' ? src?.render : src?.detail?.render)
+      if (role === 'list' && !link && ds.sources.length === 1) draft.previewRender = render
       const result = await fetch(
         {
           url,
@@ -151,6 +155,23 @@ export async function preview(
       draft.samples.push(...result.frames.map((s) => s.id))
     }
   }
+  const refresh = !!snaps.length || !!input.field_intents
+  if (refresh) {
+    draft.suggestion = undefined
+    if (draft.intents?.length && !draft.config && !draft.repair_id) {
+      const sample =
+        snaps.find((s) => s.role === 'list') ??
+        (!snaps.length && draft.samples.length ? db.get('snapshot', draft.samples[0], ds.id) : undefined)
+      if (ds.sources.length !== 1 || !sample || sample.role !== 'list' || input.link_id)
+        draft.suggestion = { reason: 'manual_mapping_required' }
+      else
+        try {
+          draft.suggestion = discover(sample, ds.sources[0], draft.intents, draft.previewRender)
+        } catch {
+          draft.suggestion = { reason: 'unsupported_layout' }
+        }
+    }
+  }
   db.tx(() => {
     if (!existing) {
       check(
@@ -161,7 +182,7 @@ export async function preview(
       db.put('dataset', ds.id, ds.id, ds)
     }
     if (prior) check(db.get('draft', draft.id).revision === start, 'Draft changed', 'REVISION_CONFLICT')
-    if (snaps.length) {
+    if (refresh) {
       draft.publishable = false
       draft.revision++
     }
@@ -192,7 +213,8 @@ export async function preview(
     revision: draft.revision,
     base_version_id: draft.base_version_id,
     sources: ds.sources,
-    field_intents: input.field_intents,
+    field_intents: draft.intents,
+    suggestion: draft.suggestion,
     config: draft.config,
     examples: draft.examples,
     samples: saved.slice(-Math.max(5, ds.sources.length)).map(summarize),
@@ -243,10 +265,23 @@ function compact(rows: Row[], samples: Snap[]) {
   })
 }
 export function revise(db: Store, input: z.infer<typeof reviseInput>) {
-  const config = input.candidate_config
-  validate(config)
   const draft = revision(db, input.draft_id, input.expected_revision)
   const ds = db.get('dataset', draft.dataset_id)
+  const samples = draft.samples.map((k) => db.get('snapshot', k, ds.id))
+  const repair = draft.repair_id ? db.get('repair', draft.repair_id, ds.id) : undefined
+  check(!!input.candidate_config !== !!input.use_suggestion, 'Choose candidate_config or use_suggestion')
+  const config =
+    input.candidate_config ??
+    (repair
+      ? proposeRepair(
+          db.get('version', repair.version_id, ds.id).config,
+          repair,
+          samples,
+          input.examples,
+        )
+      : draft.suggestion?.candidate_config)
+  check(config, 'No candidate available. Supply candidate_config.', 'NO_SUGGESTION')
+  validate(config)
   check(
     ds.sources.length === config.sources.length &&
       ds.sources.every((s) =>
@@ -258,8 +293,6 @@ export function revise(db: Store, input: z.infer<typeof reviseInput>) {
   const problems: string[] = []
   const rows: Row[] = [],
     before: Row[] = []
-  const samples = draft.samples.map((k) => db.get('snapshot', k, ds.id))
-  const repair = draft.repair_id ? db.get('repair', draft.repair_id, ds.id) : undefined
   if (repair) {
     const current = db.get('version', repair.version_id, ds.id).config
     check(
@@ -353,6 +386,7 @@ export function revise(db: Store, input: z.infer<typeof reviseInput>) {
       problems.push('Confirm an example from the changed layout')
   }
   const previous = draft.config
+  if (input.candidate_config) draft.suggestion = undefined
   draft.revision++
   draft.config = config
   draft.publishable = !problems.length && !collisions.length && !failed.length
@@ -367,6 +401,7 @@ export function revise(db: Store, input: z.infer<typeof reviseInput>) {
     revision: draft.revision,
     base_version_id: draft.base_version_id,
     publishable: draft.publishable,
+    quality: quality(rows, samples, config),
     rows: compact(rows, samples),
     before: compact(before, samples),
     collisions,

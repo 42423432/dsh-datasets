@@ -11,6 +11,9 @@ export type Example = {
   count?: number
 }
 export type Draft = {
+  intents?: string[]
+  previewRender?: import('./rules.js').Render
+  suggestion?: import('./suggest.js').Suggestion
   id: string
   dataset_id: string
   base_version_id: string | null

@@ -1,0 +1,334 @@
+import { load, type CheerioAPI, type Cheerio } from 'cheerio'
+import type { Element } from 'domhandler'
+import {
+  check,
+  configSpec,
+  extract,
+  normalize,
+  validate,
+  type Config,
+  type Field,
+  type Render,
+  type Row,
+  type Snap,
+  type Source,
+} from './rules.js'
+import type { Dataset, Example, Repair } from './store.js'
+
+type Mapping = Source['mapping'][string]
+type Node = Cheerio<Element>
+type Option = { selector: string; attr?: string; names: string[]; value: string }
+const identifier = /^[a-zA-Z_][\w-]{0,60}$/
+const tokens = (s: string) =>
+  s
+    .toLowerCase()
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+const classes = (n: Node) => (n.attr('class') ?? '').split(/\s+/).filter((c) => identifier.test(c))
+const aliases: Record<string, string[]> = {
+  title: ['标题', '书名', '名称', 'title', 'name', 'headline'],
+  url: ['链接', '网址', '详情链接', 'url', 'href', 'link'],
+  price: ['价格', '价格原文', '售价', 'price', 'cost'],
+  author: ['作者', 'author', 'writer'],
+  quote: ['引文', '名言', '语录', 'quote', 'text', '正文'],
+  id: ['编号', 'id', 'code', 'sku', '编码'],
+  date: ['日期', '日期时间', 'date', 'datetime'],
+  status: ['状态', 'status', 'stage'],
+}
+function intent(label: string, index: number) {
+  const alias = Object.keys(aliases).find((k) => aliases[k].includes(label.toLowerCase()))
+  const id =
+    alias ??
+    (/^[A-Za-z]\w{0,63}$/.test(label) && !(label in Object.prototype) ? label : 'field_' + (index + 1))
+  return { id, label, terms: new Set([label.toLowerCase(), ...(alias ? aliases[alias] : [])]) }
+}
+
+// Only compose selectors from a bounded subset of the observed DOM.
+function options($: CheerioAPI, row: Node) {
+  const found: Option[] = []
+  const headers = row.closest('table').find('thead tr').last().children('th,td')
+  for (const el of [row[0], ...row.find('*').slice(0, 160).toArray()]) {
+    if (!el) continue
+    const n = $(el)
+    if (n.closest('script,style,template,form,noscript,svg,nav,button,[hidden]').length) continue
+    const tag = el.name
+    if (!identifier.test(tag)) continue
+    const parent = n.parent().prop('tagName')?.toLowerCase() ?? ''
+    const cell = n.closest('td,th')
+    const column = cell.length ? cell.index() : -1
+    const label = cell.attr('data-label') ?? (column >= 0 ? headers.eq(column).text().trim() : '')
+    const cls = classes(n)
+    const heading = /^h[1-6]$/.test(parent)
+    const names = [...cls.flatMap(tokens), ...cls, label, n.attr('itemprop') ?? '', tag].map((x) =>
+      x.toLowerCase(),
+    )
+    if (heading || /^h[1-6]$/.test(tag)) names.push('title')
+    const paths = cls.map((c) => tag + '.' + c)
+    if (heading) paths.push(parent + ' > ' + tag)
+    if (column >= 0) {
+      const attr = cell.attr('data-label')
+      const prefix =
+        attr && /^[\p{L}\p{N} _.-]{1,64}$/u.test(attr)
+          ? '[data-label="' + attr + '"]'
+          : cell.prop('tagName')?.toLowerCase() + ':nth-child(' + (column + 1) + ')'
+      paths.push(prefix + (cell[0] === el ? '' : ' ' + tag))
+    }
+    paths.push(tag)
+    const selector =
+      el === row[0]
+        ? ':self'
+        : paths.find((path) => {
+            const hit = row.find(path)
+            return hit.length === 1 && hit[0] === el
+          })
+    if (!selector) continue
+    const add = (attr?: string, extra: string[] = []) => {
+      const value = (attr ? n.attr(attr) : n.text())?.replace(/\s+/g, ' ').trim()
+      if (value && value.length <= 2000)
+        found.push({ selector, attr, names: [...names, ...extra], value })
+    }
+    if (el === row[0]) {
+      for (const attr of ['data-id', 'data-sku', 'data-code']) add(attr, tokens(attr))
+      continue
+    }
+    if (tag === 'a') {
+      add('href', ['url'])
+      add('title', ['title'])
+    }
+    if (tag === 'time') add('datetime', ['date'])
+    if (!n.children().length || ['td', 'th', 'a', 'time'].includes(tag)) add()
+  }
+  return found
+}
+function score(o: Option, field: ReturnType<typeof intent>) {
+  if ((field.id === 'url') !== (o.attr === 'href')) return 0
+  if (!o.names.some((n) => field.terms.has(n))) return 0
+  return (
+    1 +
+    Number(o.names.includes(field.label.toLowerCase())) * 3 +
+    (o.attr === 'datetime' || o.attr === 'title' || o.attr?.startsWith('data-') ? 3 : 0) +
+    (o.names.includes('title') && field.id === 'url' ? 2 : 0)
+  )
+}
+function mapping(o: Option): Mapping {
+  return {
+    selector: o.selector,
+    page: 'list',
+    ...(o.attr ? { attr: o.attr } : { read: 'text' as const }),
+  }
+}
+
+function layouts($: CheerioAPI) {
+  const selectors = new Map<string, number>()
+  for (const el of $('tbody > tr, article, li, [data-id], div[class], section[class], [role=listitem]')
+    .slice(0, 2500)
+    .toArray()) {
+    const node = $(el)
+    if (node.closest('nav,header,footer,aside,form,[hidden]').length) continue
+    const tag = el.name
+    if (!identifier.test(tag)) continue
+    const paths = classes(node)
+      .slice(0, 3)
+      .map((c) => tag + '.' + c)
+    if (tag === 'tr') paths.unshift('tbody > tr')
+    if (tag === 'article' || tag === 'li') paths.push(tag)
+    if (node.attr('data-id')) paths.unshift(tag + '[data-id]')
+    if (node.attr('role') === 'listitem') paths.unshift('[role=listitem]')
+    for (const path of paths) selectors.set(path, (selectors.get(path) ?? 0) + 1)
+  }
+  return [...selectors]
+    .filter(([, count]) => count >= 2)
+    .sort(
+      (a, b) =>
+        Number(/^(tbody|article)/.test(b[0])) - Number(/^(tbody|article)/.test(a[0])) || b[1] - a[1],
+    )
+    .slice(0, 16)
+}
+
+export type Suggestion = {
+  candidate_config?: Config
+  reason?: string
+  unmatched?: string[]
+  ambiguous?: string[]
+  sampled_rows?: number
+  key_basis?: 'id' | 'url' | 'unique_sample'
+}
+export function discover(
+  snap: Snap,
+  source: Dataset['sources'][number],
+  labels: string[],
+  render?: Render,
+): Suggestion {
+  const $ = load(snap.html)
+  const intents = labels.map(intent)
+  if (new Set(intents.map((i) => i.id)).size !== labels.length)
+    return { reason: 'overlapping_field_intents' }
+  let best: Suggestion = { reason: 'no_repeated_rows' }
+  let bestScore = -1
+  const body = $('body')
+  for (const [path] of layouts($)) {
+    const rows = body.find(path)
+    if (rows.length < 2 || rows.length > 2500 || rows.first().parents(path).length) continue
+    const choices = options($, rows.first())
+    const fields: Field[] = [],
+      map: Source['mapping'] = {}
+    const unmatched: string[] = [],
+      ambiguous: string[] = []
+    for (const i of intents) {
+      const ordered = choices
+        .map((o) => ({ o, rank: score(o, i) }))
+        .filter((c) => c.rank)
+        .sort((a, b) => b.rank - a.rank)
+      if (!ordered.length) {
+        unmatched.push(i.label)
+        continue
+      }
+      const { o, rank } = ordered[0]
+      if (
+        ordered.slice(1).some((c) => c.rank === rank && (c.o.value !== o.value || o.attr === 'datetime'))
+      ) {
+        ambiguous.push(i.label)
+        continue
+      }
+      const type =
+        i.id === 'url'
+          ? 'url'
+          : o.attr === 'datetime' || (i.id === 'date' && /^\d{4}-\d\d-\d\d/.test(o.value))
+            ? 'date'
+            : 'string'
+      fields.push({ id: i.id, label: i.label, type, required: true })
+      map[i.id] = mapping(o)
+    }
+    if (fields.length > bestScore) {
+      bestScore = fields.length
+      best = { reason: 'unresolved_fields', unmatched, ambiguous }
+    }
+    if (fields.length !== labels.length) continue
+    const next = ['a[rel~="next"]', 'li.next a', 'a.next'].find((sel) => $(sel).length === 1)
+    const interaction = render?.mode === 'browser' && render.advance !== 'none'
+    const src: Source = {
+      ...source,
+      render,
+      key_fields: [fields[0].id],
+      mapping: map,
+      list: {
+        container_selector: 'body',
+        row_selector: path,
+        pagination: interaction
+          ? { mode: 'interaction' }
+          : next
+            ? { mode: 'next', next_selector: next }
+            : { mode: 'single' },
+      },
+    }
+    const parsed = extract(snap, src, fields)
+    const unique = fields
+      .map((f) => f.id)
+      .filter((id) => {
+        const values = parsed.rows.map((r) => r.cells[id].value)
+        return !values.includes(null) && new Set(values).size === values.length
+      })
+    const key = [
+      'id',
+      'url',
+      'title',
+      'quote',
+      ...unique.filter((id) => !['price', 'status', 'date', 'author'].includes(id)),
+    ].find((id) => unique.includes(id))
+    if (!key) {
+      best = { reason: 'no_unique_key', sampled_rows: rows.length }
+      continue
+    }
+    src.key_fields = [key]
+    const config = configSpec.parse({ schema_version: 1, fields, sources: [src] })
+    validate(config)
+    return {
+      candidate_config: config,
+      sampled_rows: rows.length,
+      key_basis: key === 'url' || key === 'id' ? key : 'unique_sample',
+    }
+  }
+  return best
+}
+
+// A repair may extend a missing selector only when an explicit correction
+// identifies one element. The regular revision gate still checks every sample.
+export function proposeRepair(base: Config, repair: Repair, samples: Snap[], examples: Example[]) {
+  const config = structuredClone(base)
+  const src = config.sources.find((s) => s.source_id === repair.source_id)!
+  const affected = repair.affected_fields ?? {}
+  const ids = new Set(Object.values(affected).flat())
+  check(ids.size && !src.variants?.length, 'Supply candidate_config for layout or variant changes')
+  for (const id of ids) {
+    const field = config.fields.find((f) => f.id === id)!
+    const previous = src.mapping[id]
+    check(!src.key_fields.includes(id) && previous.selector !== ':self', 'Review key changes manually')
+    const example = examples.find(
+      (e) => e.field === id && e.expected != null && affected[e.snapshot_id]?.includes(id),
+    )
+    check(example, 'Supply an expected value from an affected snapshot for ' + id)
+    const snap = samples.find((s) => s.id === example.snapshot_id)
+    check(snap && snap.role === previous.page, 'Use a sample from the affected page')
+    const $ = load(snap.html)
+    const rows =
+      snap.role === 'list'
+        ? $(src.list.container_selector).find(src.list.row_selector)
+        : ($(src.detail!.container_selector) as Node)
+    const index = Number(example.locator ?? '0')
+    check(Number.isInteger(index) && index >= 0 && index < rows.length, 'Invalid repair row')
+    const row = rows.eq(index)
+    check(!row.find(previous.selector).length, 'Only missing selectors can be extended automatically')
+    const matches = options($, row).filter((o) => {
+      if (o.selector === ':self' || o.attr !== previous.attr) return false
+      try {
+        return normalize(o.value, field, snap.url) === example.expected
+      } catch {
+        return false
+      }
+    })
+    check(
+      matches.length === 1,
+      'Expected one matching element for ' +
+        id +
+        ', found ' +
+        matches.length +
+        '. Supply candidate_config.',
+      'REPAIR_UNCERTAIN',
+    )
+    previous.selector += ', ' + matches[0].selector
+  }
+  return configSpec.parse(config)
+}
+
+export function quality(rows: Row[], samples: Snap[], config: Config) {
+  const listIds = new Set(samples.filter((s) => s.role === 'list').map((s) => s.id))
+  const list = rows.filter((r) => listIds.has(r.snapshot_id))
+  const details = new Map<string, Row>()
+  for (const s of samples) {
+    if (s.role !== 'detail') continue
+    const row = rows.find((r) => r.snapshot_id === s.id)
+    if (row) details.set(JSON.stringify([s.source_id, s.url]), row)
+  }
+  const observed = list.length ? list : rows
+  const fields = Object.fromEntries(
+    config.fields.map((f) => {
+      const counts: Record<string, number> = {}
+      for (const row of observed) {
+        const related = row.detail ? details.get(JSON.stringify([row.source_id, row.detail])) : undefined
+        const cell = related?.cells[f.id] ?? row.cells[f.id]
+        if (!cell) continue
+        const state =
+          cell.quality === 'verified' && cell.value === null ? 'explicit_empty' : cell.quality
+        counts[state] = (counts[state] ?? 0) + 1
+      }
+      return [f.id, counts]
+    }),
+  )
+  return {
+    sample_rows: observed.length,
+    missing_keys: list.filter((r) => !r.key).length,
+    unique_keys: new Set(list.filter((r) => r.key).map((r) => JSON.stringify([r.source_id, r.key])))
+      .size,
+    fields,
+  }
+}

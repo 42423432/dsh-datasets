@@ -1,13 +1,13 @@
 # DSH Datasets
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的网页采集插件。用自然语言把公开网页整理成数据集，保存采集规则，后续更新时可对比字段变化、追溯原文，并导出 CSV 或 SQLite。
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的网页采集插件。根据字段名从公开网页中推断采集规则，预览并保存为可更新的数据集。支持对比字段变化、追溯原文，以及导出 CSV 或 SQLite。
 
 ## 安装
 
 需要 DSH `0.3.0-rc.1`，推荐使用 Node.js `24.22.3`。从源码安装时，先按下方[开发](#开发)步骤生成 `.tgz` 安装包。然后在安装包所在目录运行：
 
 ```sh
-dsh plugin --profile web add "file:$PWD/dsh-datasets-0.1.2-rc.1.tgz"
+dsh plugin --profile web add "file:$PWD/dsh-datasets-0.2.0-rc.1.tgz"
 dsh web
 ```
 

@@ -176,7 +176,7 @@ export function validate(config: Config) {
     }
   }
 }
-function normalize(raw: string, field: Field, base: string): Value {
+export function normalize(raw: string, field: Field, base: string): Value {
   const v = raw.replace(/\s+/g, ' ').trim()
   if (!v) throw Error('empty')
   if (field.type === 'url') return urlOf(v, base)

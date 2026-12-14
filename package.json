@@ -1,6 +1,6 @@
 {
   "name": "dsh-datasets",
-  "version": "0.1.2-rc.1",
+  "version": "0.2.0-rc.1",
   "type": "module",
   "description": "Versioned web datasets for DeepSeek Harness with replayable corrections and field evidence",
   "engines": {
@@ -34,6 +34,7 @@
   "devDependencies": {
     "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
     "@types/node": "^24.0.0",
+    "domhandler": "^5.0.3",
     "prettier": "^3.6.2",
     "typescript": "~5.9.3"
   }
