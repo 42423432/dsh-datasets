@@ -1,0 +1,69 @@
+{
+  "preview": {
+    "name": "quotes-demo",
+    "entry_urls": [
+      "https://quotes.toscrape.com/js/"
+    ],
+    "render": {
+      "mode": "browser",
+      "ready_selector": ".quote",
+      "advance": "none",
+      "max_actions": 60,
+      "max_steps": 10,
+      "timeout_ms": 30000
+    }
+  },
+  "candidate_config": {
+    "schema_version": 1,
+    "fields": [
+      {
+        "id": "quote",
+        "label": "quote",
+        "type": "string",
+        "required": true
+      },
+      {
+        "id": "author",
+        "label": "author",
+        "type": "string",
+        "required": true
+      }
+    ],
+    "sources": [
+      {
+        "source_id": "<source_id>",
+        "entry_url": "https://quotes.toscrape.com/js/",
+        "key_fields": [
+          "quote"
+        ],
+        "list": {
+          "container_selector": "body",
+          "row_selector": ".quote",
+          "pagination": {
+            "mode": "single"
+          }
+        },
+        "render": {
+          "mode": "browser",
+          "ready_selector": ".quote",
+          "advance": "none",
+          "max_actions": 60,
+          "max_steps": 10,
+          "timeout_ms": 30000
+        },
+        "mapping": {
+          "quote": {
+            "page": "list",
+            "selector": ".text",
+            "read": "text"
+          },
+          "author": {
+            "page": "list",
+            "selector": ".author",
+            "read": "text"
+          }
+        }
+      }
+    ]
+  }
+}

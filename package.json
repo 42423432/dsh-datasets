@@ -1,0 +1,40 @@
+{
+  "name": "dsh-datasets",
+  "version": "0.1.2-rc.1",
+  "type": "module",
+  "description": "Versioned web datasets for DeepSeek Harness with replayable corrections and field evidence",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1"
+  },
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1"
+  },
+  "dependencies": {
+    "cheerio": "1.1.2",
+    "ipaddr.js": "^2.2.0",
+    "playwright-core": "^1.56.1",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
+    "@types/node": "^24.0.0",
+    "prettier": "^3.6.2",
+    "typescript": "~5.9.3"
+  }
+}

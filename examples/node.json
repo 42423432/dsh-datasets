@@ -1,0 +1,75 @@
+{
+  "preview": {
+    "name": "node-demo",
+    "entry_urls": [
+      "https://nodejs.org/en/about/previous-releases"
+    ]
+  },
+  "candidate_config": {
+    "schema_version": 1,
+    "fields": [
+      {
+        "id": "major",
+        "label": "major",
+        "type": "string",
+        "required": true
+      },
+      {
+        "id": "released",
+        "label": "released",
+        "type": "date",
+        "required": true
+      },
+      {
+        "id": "updated",
+        "label": "updated",
+        "type": "date",
+        "required": true
+      },
+      {
+        "id": "stage",
+        "label": "stage",
+        "type": "string",
+        "required": true
+      }
+    ],
+    "sources": [
+      {
+        "source_id": "<source_id>",
+        "entry_url": "https://nodejs.org/en/about/previous-releases",
+        "key_fields": [
+          "major"
+        ],
+        "list": {
+          "container_selector": "table",
+          "row_selector": "tbody tr",
+          "pagination": {
+            "mode": "single"
+          }
+        },
+        "mapping": {
+          "major": {
+            "page": "list",
+            "selector": "td[data-label=\"Node.js\"] a",
+            "read": "text"
+          },
+          "released": {
+            "page": "list",
+            "selector": "td[data-label=\"First released\"] time",
+            "attr": "datetime"
+          },
+          "updated": {
+            "page": "list",
+            "selector": "td[data-label=\"Last updated\"] time",
+            "attr": "datetime"
+          },
+          "stage": {
+            "page": "list",
+            "selector": "td[data-label=\"Status\"]",
+            "read": "text"
+          }
+        }
+      }
+    ]
+  }
+}

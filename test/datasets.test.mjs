@@ -1,0 +1,486 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { call, apply } from '../dist/index.js'
+import { fetcher } from '../dist/capture.js'
+import { id, Problem } from '../dist/rules.js'
+import { Store } from '../dist/store.js'
+
+const site = 'https://events.example.org/'
+const html = (date = '2026-12-15', code = 'A', extra = '') =>
+  `<main><article data-id="${code}"><time class="post">2026-12-01</time><time class="start">${date}</time></article>${extra}</main>`
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'dataset-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const pages = new Map([[site, html()]])
+  const urls = []
+  const fetch = async (target, signal, save) => {
+    urls.push(target.url)
+    const response = pages.get(target.url)
+    if (typeof response === 'function') return response(target, signal, save)
+    if (response instanceof Error) throw response
+    if (!response) throw new Problem('HTTP_404', 'missing')
+    return { actions: 0, frames: [snap(target, response)] }
+  }
+  const invoke = (name, args) => call(dir, fetch, 'dataset_' + name, args)
+  async function start(name = 'demo', urls = [site]) {
+    const p = await invoke('preview', { name, entry_urls: urls })
+    const config = {
+      schema_version: 1,
+      fields: [
+        { id: 'code', label: 'ID', type: 'string' },
+        { id: 'date', label: 'Date', type: 'date' },
+      ],
+      sources: p.sources.map((s) => ({
+        ...s,
+        key_fields: ['code'],
+        list: {
+          container_selector: 'main',
+          row_selector: 'article',
+          empty_selector: 'em.empty',
+          pagination: { mode: 'single' },
+        },
+        mapping: {
+          code: { selector: ':self', attr: 'data-id' },
+          date: { selector: 'time.start', read: 'text' },
+        },
+      })),
+    }
+    return { p, config }
+  }
+  async function save(p, config, examples = [], confirm_repair = false) {
+    const v = await invoke('revise', {
+      draft_id: p.draft_id,
+      expected_revision: p.revision,
+      candidate_config: config,
+      examples,
+    })
+    assert.equal(v.publishable, true, JSON.stringify(v))
+    return invoke('publish', {
+      draft_id: p.draft_id,
+      expected_revision: v.revision,
+      base_version_id: p.base_version_id,
+      confirm_repair,
+    })
+  }
+  const execute = (p, args = {}) =>
+    invoke('run', { dataset_id: p.dataset_id, request_id: id(), ...args })
+  const read = (p, view = 'records', args = {}) =>
+    invoke('read', { dataset_id: p.dataset_id, view, ...args })
+  return { dir, invoke, pages, urls, start, save, execute, read }
+}
+function snap(t, body, step = 0) {
+  return {
+    id: id(),
+    source_id: t.source_id,
+    role: t.role,
+    url: t.url,
+    html: body,
+    at: new Date().toISOString(),
+    action: 'fetch',
+    step,
+  }
+}
+test('DSH 0.3 registers the six real tool definitions, rejects nonlocal sessions', async (t) => {
+  const { dir } = fixture(t)
+  const tools = {}
+  apply({
+    workingDirectory: { ensure: () => dir, host: () => undefined },
+    tools: {
+      register(tool) {
+        tools[tool.name] = tool
+      },
+    },
+  })
+  assert.equal(Object.keys(tools).length, 6)
+  const local = { agent: { session: {} } }
+  assert.equal((await tools.dataset_read.execute({ view: 'datasets' }, local)).total, 0)
+  assert.equal(
+    (await tools.dataset_read.execute({ view: 'tasks' }, { ...local, host: {} })).code,
+    'NO_WORKSPACE',
+  )
+  await assert.rejects(fetcher({})({ url: 'http://127.0.0.1/', source_id: 's', role: 'list' }), {
+    code: 'BLOCKED_URL',
+  })
+})
+test('correction on frozen sample, unseen page, cross-session evidence and export', async (t) => {
+  const { p, config, ...f } = await setup(t)
+  const ex = { snapshot_id: p.samples[0].snapshot_id, field: 'date', expected: '2026-12-15' }
+  config.sources[0].mapping.date.selector = 'time.post'
+  const bad = await f.invoke('revise', {
+    candidate_config: config,
+    draft_id: p.draft_id,
+    expected_revision: p.revision,
+    examples: [ex],
+  })
+  assert.equal(bad.failed_cases.length, 1)
+  config.sources[0].mapping.date.selector = 'time.start'
+  await f.save({ ...p, revision: bad.revision }, config)
+  const r = await f.execute(p)
+  assert.equal(r.status, 'completed')
+  f.pages.set(site, html('2026-12-18'))
+  await f.execute(p)
+  const [event] = (await f.read(p, 'changes')).items
+  assert.equal(event.kind, 'source_changed')
+  assert.equal(event.after.value, '2026-12-18')
+  const ev = await f.read(p, 'evidence', { evidence_id: event.before.evidence_id })
+  assert.match(ev.items[0].cell.excerpt, /2026-12-15/)
+  for (const format of ['csv', 'sqlite']) {
+    const out = await f.invoke('export', { format, dataset_id: p.dataset_id, as_of_run_id: r.run_id })
+    const path = join(f.dir, out.path)
+    if (format === 'csv') assert.match(readFileSync(path, 'utf8'), /2026-12-15/)
+    else {
+      const db = new DatabaseSync(path)
+      assert.match(db.prepare('SELECT fields_json FROM records').get().fields_json, /2026-12-15/)
+      assert.equal(db.prepare("SELECT count(*) n FROM history WHERE kind='run'").get().n, 1)
+      db.close()
+    }
+  }
+})
+async function setup(t) {
+  const f = fixture(t)
+  return { ...f, ...(await f.start()) }
+}
+test('separate rule corrections from business changes and preserve stale draft protection', async (t) => {
+  const { p, config, ...f } = await setup(t)
+  config.sources[0].mapping.date.selector = '.post'
+  await f.save(p, config)
+  await f.execute(p)
+  const [a, b] = await Promise.all([1, 2].map(() => f.invoke('preview', { dataset_id: p.dataset_id })))
+  config.sources[0].mapping.date.selector = '.start'
+  await f.save(a, config)
+  await assert.rejects(f.save(b, config), { code: 'REVISION_CONFLICT' })
+  f.pages.set(site, html('2026-12-18'))
+  await f.execute(p)
+  const changes = (await f.read(p, 'changes')).items
+  assert.deepEqual(
+    changes.map((c) => c.kind),
+    ['rule_corrected', 'source_changed'],
+  )
+  assert.equal(changes[1].before.value, '2026-12-15')
+  assert.equal((await f.execute(p)).counts.changes, 0)
+})
+test('pagination, retries, request idempotence, cancelled and resumed batches', async (t) => {
+  const f = fixture(t)
+  const next = '<a href="?page=2" rel="next">next</a>'
+  const last = '<span class="end">end</span>'
+  f.pages.set(site, html(undefined, 'A', next))
+  f.pages.set(site + '?page=2', html(undefined, 'B', last))
+  const { p, config } = await f.start()
+  config.sources[0].list.pagination = {
+    mode: 'next',
+    next_selector: 'a[rel=next]',
+    end_selector: '.end',
+  }
+  await f.save(p, config)
+  const args = { batch_size: 1, request_id: 'run1' }
+  const a = await f.execute(p, args)
+  assert.equal(a.status, 'paused')
+  assert.deepEqual(await f.execute(p, args), JSON.parse(JSON.stringify(a)))
+  await assert.rejects(f.execute(p, { ...args, batch_size: 2 }), { code: 'REQUEST_CONFLICT' })
+  await assert.rejects(f.execute(p), { code: 'RUN_BUSY' })
+  const b = await f.execute(p, { mode: 'resume', run_id: a.run_id })
+  assert.equal(b.counts.records, 2)
+  assert.equal(b.status, 'completed')
+  const first = await f.read(p, 'records', { limit: 1 })
+  f.pages.set(site, html(undefined, 'B', next))
+  f.pages.set(site + '?page=2', html(undefined, 'A', last))
+  assert.equal((await f.execute(p)).counts.changes, 0)
+  assert.deepEqual((await f.read(p, 'records', { cursor: first.next_cursor })).items[0].record_key, [
+    'B',
+  ])
+  f.pages.set(site, html(undefined, 'A'))
+  assert.equal((await f.execute(p)).status, 'partial')
+  assert.equal((await f.read(p, 'changes')).items[0].kind, 'unverified')
+  f.pages.set(site, html(undefined, 'A', last))
+  await f.execute(p)
+  assert.equal((await f.read(p, 'changes')).items[0].kind, 'not_seen')
+  f.pages.set(site, html(undefined, 'A', next))
+  const partial = await f.execute(p, { max_pages: 1 })
+  assert.equal(partial.status, 'partial')
+  const c = await f.execute(p, { batch_size: 1 })
+  assert.equal((await f.execute(p, { mode: 'cancel', run_id: c.run_id })).status, 'cancelled')
+  await assert.rejects(f.execute(p, { mode: 'resume', run_id: c.run_id }), { code: 'RUN_ENDED' })
+})
+test('shared detail, conflicting keys and preservation of previous evidence on 404', async (t) => {
+  const f = fixture(t)
+  const article = (k) => `<article data-id="${k}"><a href="/detail">more</a></article>`
+  f.pages.set(site, '<main>' + article('A') + article('B') + '</main>')
+  f.pages.set(site + 'detail', html())
+  const { p, config } = await f.start()
+  const src = config.sources[0]
+  src.list.detail_link = { selector: 'a' }
+  src.detail = { container_selector: 'main' }
+  src.mapping.date.page = 'detail'
+  const linked = await f.invoke('preview', {
+    draft_id: p.draft_id,
+    link_id: p.samples[0].candidate_links[0].id,
+  })
+  const view = await f.invoke('revise', {
+    draft_id: p.draft_id,
+    expected_revision: linked.revision,
+    candidate_config: config,
+  })
+  assert.equal(view.rows[0].detail_snapshot_id, linked.frame_ids[1])
+  assert.equal(view.rows[1].fields.date.value, '2026-12-15')
+  await f.save({ ...linked, revision: view.revision }, config)
+  const first = await f.execute(p)
+  assert.equal(first.counts.processed, 2)
+  assert.equal(first.counts.records, 2)
+  f.pages.delete(site + 'detail')
+  const second = await f.execute(p)
+  assert.equal(second.status, 'partial')
+  const cell = (await f.read(p)).items[0].fields.date
+  assert.equal(cell.value, '2026-12-15')
+  assert.equal(cell.quality, 'unverified')
+})
+test('independent sources, failures do not fabricate removals', async (t) => {
+  const f = fixture(t)
+  const second = 'https://second.example.org/'
+  f.pages.set(second, html())
+  const { p, config } = await f.start('both', [site, second])
+  await f.save(p, config)
+  assert.equal((await f.execute(p)).counts.records, 2)
+  f.pages.set(site, new Problem('TRUNCATED', 'truncated'))
+  f.pages.set(second, html('2026-12-20'))
+  const result = await f.execute(p)
+  assert.equal(result.status, 'partial')
+  assert.equal(result.repair_suggested.length, 0)
+  assert.deepEqual((await f.read(p, 'changes')).items.map((c) => c.kind).sort(), [
+    'source_changed',
+    'unverified',
+  ])
+  f.pages.delete(second)
+  assert.equal((await f.execute(p)).status, 'failed')
+  assert.equal((await f.read(p)).as_of_run_id, result.run_id)
+})
+test('layout repair replays prior example, requires explicit confirmation and yields no false change', async (t) => {
+  const { p, config, ...f } = await setup(t)
+  await f.save(p, config, [{ snapshot_id: p.frame_ids[0], field: 'date', expected: '2026-12-15' }])
+  await f.execute(p)
+  f.pages.set(site, html().replace('class="start"', 'class="schedule"'))
+  const broken = await f.execute(p)
+  assert.equal(broken.repair_suggested.length, 1)
+  const draft = await f.invoke('preview', {
+    dataset_id: p.dataset_id,
+    repair_id: broken.repair_suggested[0],
+  })
+  config.sources[0].mapping.date.selector = '.start,.schedule'
+  const result = await f.invoke('revise', {
+    draft_id: draft.draft_id,
+    expected_revision: draft.revision,
+    candidate_config: config,
+    examples: [{ snapshot_id: draft.frame_ids[0], field: 'date', expected: '2026-12-15' }],
+  })
+  const publish = {
+    draft_id: draft.draft_id,
+    expected_revision: result.revision,
+    base_version_id: draft.base_version_id,
+  }
+  await assert.rejects(f.invoke('publish', publish), /confirm/)
+  await f.invoke('publish', { ...publish, confirm_repair: true })
+  assert.equal((await f.execute(p)).counts.changes, 0)
+})
+test('same origin concurrency and lease expiry fencing', async (t) => {
+  const f = fixture(t)
+  const a = await f.start('a'),
+    b = await f.start('b')
+  await f.save(a.p, a.config)
+  await f.save(b.p, b.config)
+  let resolve
+  const wait = new Promise((done) => {
+    resolve = done
+  })
+  f.pages.set(site, async (target) => {
+    await wait
+    return { frames: [snap(target, html())], actions: 0 }
+  })
+  const first = f.execute(a.p)
+  const queued = await f.execute(b.p)
+  assert.equal(queued.status, 'queued')
+  const tasks = await f.invoke('read', { view: 'tasks' })
+  assert.equal(tasks.total, 2)
+  const db = new Store(f.dir)
+  const old = db.all('run', a.p.dataset_id)[0]
+  old.lease = 0
+  db.saveRun(old)
+  db.db.exec('UPDATE claims SET expires=0')
+  db.db.close()
+  f.pages.set(site, html())
+  const recovered = await f.execute(a.p, { mode: 'resume', run_id: old.id })
+  assert.equal(recovered.status, 'completed')
+  resolve()
+  await assert.rejects(first, { code: 'LEASE_LOST' })
+  assert.equal((await f.execute(b.p, { mode: 'resume', run_id: queued.run_id })).status, 'completed')
+})
+
+test('pause one task at a page boundary while another source continues', async (t) => {
+  const f = fixture(t)
+  const other = 'https://other.example.org/'
+  f.pages.set(other, html())
+  f.pages.set(site, html(undefined, 'A', '<a href="/later">next</a>'))
+  const a = await f.start('first'),
+    b = await f.start('second', [other])
+  a.config.sources[0].list.pagination = { mode: 'next', next_selector: 'a', end_selector: 'footer' }
+  await f.save(a.p, a.config)
+  await f.save(b.p, b.config)
+  let unblock
+  const wait = new Promise((ok) => {
+    unblock = ok
+  })
+  f.pages.set(site, async (target) => {
+    await wait
+    return { frames: [snap(target, html(undefined, 'A', '<a href="/later">next</a>'))], actions: 0 }
+  })
+  f.pages.set(site + 'later', html(undefined, 'B', '<footer>end</footer>'))
+  const pending = f.execute(a.p)
+  const task = (await f.invoke('read', { view: 'tasks', status: 'running' })).items[0]
+  assert.equal((await f.execute(a.p, { mode: 'pause', run_id: task.run_id })).pause_requested, true)
+  assert.equal((await f.execute(b.p)).status, 'completed')
+  unblock()
+  assert.equal((await pending).status, 'paused')
+  const resumed = await f.execute(a.p, { mode: 'resume', run_id: task.run_id })
+  assert.equal(resumed.counts.records, 2)
+  assert.equal(resumed.status, 'completed')
+})
+
+test('ambiguous matches reject publication, collisions preserve evidence, empty marker and missing container differ', async (t) => {
+  const { p, config, ...f } = await setup(t)
+  const date = config.sources[0].mapping.date
+  date.selector = 'time'
+  const invalid = await f.invoke('revise', {
+    draft_id: p.draft_id,
+    expected_revision: p.revision,
+    candidate_config: config,
+  })
+  assert.equal(invalid.publishable, false)
+  date.selector = '.start'
+  await f.save({ ...p, revision: invalid.revision }, config)
+  await f.execute(p)
+  f.pages.set(site, html() + html('2026-12-18'))
+  const failed = await f.execute(p)
+  assert.equal(failed.status, 'failed')
+  assert.equal(failed.repair_suggested.length, 1)
+  f.pages.set(site, html().replace('</main>', html('2026-12-18').replace(/<\/?main>/g, '') + '</main>'))
+  assert.equal((await f.execute(p)).status, 'partial')
+  assert.equal((await f.read(p, 'conflicts')).total, 2)
+  f.pages.set(site, '<main><em class="empty"></em></main>')
+  assert.equal((await f.execute(p)).status, 'completed')
+  assert.equal((await f.read(p, 'changes')).items[0].kind, 'not_seen')
+})
+
+test('reload interrupted render from checkpoint and detect changed input', async (t) => {
+  const { p, config, ...f } = await setup(t)
+  await f.save(p, config)
+  for (const changed of [false, true]) {
+    const abort = new AbortController()
+    const fetch = async (target, signal, save) => {
+      save(snap(target, html()), 1)
+      abort.abort()
+      signal.throwIfAborted()
+    }
+    const r = await call(
+      f.dir,
+      fetch,
+      'dataset_run',
+      { dataset_id: p.dataset_id, request_id: id() },
+      abort.signal,
+    )
+    assert.equal(r.status, 'paused')
+    f.pages.set(site, changed ? html('2026-12-21') : html())
+    const res = await f.execute(p, { mode: 'resume', run_id: r.run_id })
+    assert.equal(res.status, changed ? 'failed' : 'completed')
+    if (changed) assert.ok(res.stop_reasons.includes('checkpoint_changed'))
+  }
+})
+
+test('ISO dates keep the local calendar day and invalid dates trigger targeted repair', async (t) => {
+  const f = fixture(t)
+  f.pages.set(site, html('2026-12-15T00:00:00.000Z'))
+  const { p, config } = await f.start()
+  await f.save(p, config)
+  await f.execute(p)
+  f.pages.set(site, html('2026-12-15T00:05:00+08:00'))
+  assert.equal((await f.execute(p)).counts.changes, 0)
+  assert.equal((await f.read(p)).items[0].fields.date.value, '2026-12-15')
+  f.pages.set(site, html('2026-02-30T00:00:00Z'))
+  const broken = await f.execute(p)
+  assert.equal(broken.status, 'partial')
+  const draft = await f.invoke('preview', {
+    dataset_id: p.dataset_id,
+    repair_id: broken.repair_suggested[0],
+  })
+  assert.deepEqual(draft.affected_fields[draft.frame_ids[0]], ['date'])
+  config.sources[0].mapping.date.selector = '.post'
+  const check = await f.invoke('revise', {
+    draft_id: draft.draft_id,
+    expected_revision: draft.revision,
+    candidate_config: config,
+    examples: [{ snapshot_id: draft.frame_ids[0], field: 'code', expected: 'A' }],
+  })
+  assert.equal(check.publishable, false)
+  assert.match(check.missing_fields.join(' '), /affected field: date/)
+})
+
+test('switching render mode replaces an empty shell without losing the original snapshot', async (t) => {
+  const f = fixture(t)
+  f.pages.set(site, '<main></main>')
+  const { p, config } = await f.start()
+  const render = { mode: 'browser', ready_selector: 'article' }
+  f.pages.set(site, html())
+  const fresh = await f.invoke('preview', { draft_id: p.draft_id, render })
+  assert.equal(fresh.sample_count, 1)
+  assert.notEqual(fresh.frame_ids[0], p.frame_ids[0])
+  config.sources[0].render = render
+  await f.save(fresh, config)
+  assert.equal((await f.execute(p)).status, 'completed')
+  const db = new Store(f.dir)
+  try {
+    assert.equal(db.get('snapshot', p.frame_ids[0]).html, '<main></main>')
+  } finally {
+    db.db.close()
+  }
+})
+
+test('narrowing the list does not imply a disappearance even after repeated refresh', async (t) => {
+  const f = fixture(t)
+  f.pages.set(
+    site,
+    html(undefined, 'A', '<article data-id="B"><time class="start">2026-12-14</time></article>'),
+  )
+  const { p, config } = await f.start()
+  await f.save(p, config)
+  await f.execute(p)
+  const draft = await f.invoke('preview', { dataset_id: p.dataset_id })
+  config.sources[0].list.row_selector = 'article[data-id="A"]'
+  await f.save(draft, config)
+  for (let i = 0; i < 2; i++) {
+    await f.execute(p)
+    assert.equal((await f.read(p)).items.find((r) => r.record_key[0] === 'B').status, 'unverified')
+  }
+})
+
+test('changing key type resets comparison and failed refresh is disclosed on reads', async (t) => {
+  const f = fixture(t)
+  f.pages.set(site, html(undefined, '42'))
+  const { p, config } = await f.start()
+  await f.save(p, config)
+  await f.execute(p)
+  const draft = await f.invoke('preview', { dataset_id: p.dataset_id })
+  config.fields[0].type = 'number'
+  await f.save(draft, config)
+  const next = await f.execute(p)
+  assert.deepEqual(
+    (await f.read(p, 'changes')).items.map((c) => c.kind),
+    ['not_comparable'],
+  )
+  f.pages.delete(site)
+  const failed = await f.execute(p)
+  const view = await f.read(p)
+  assert.equal(view.as_of_run_id, next.run_id)
+  assert.equal(view.latest_attempt.run_id, failed.run_id)
+  assert.equal(view.latest_attempt.status, 'failed')
+})
