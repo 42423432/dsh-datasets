@@ -1,7 +1,7 @@
 import { extract, id, hash, type Cell, type Row, type Config, type Source } from './rules.js'
 import type { Store, Run, RecordRow, Coverage } from './store.js'
 
-function identity(s: Source, config: Config) {
+export function identity(s: Source, config: Config) {
   return hash(
     s.key_fields.map((k) => [
       k,

@@ -11,6 +11,7 @@ export type Example = {
   count?: number
 }
 export type Draft = {
+  replay?: import('./replay.js').Replay
   intents?: string[]
   previewRender?: import('./rules.js').Render
   suggestion?: import('./suggest.js').Suggestion
@@ -30,7 +31,14 @@ export type Dataset = {
   sources: { source_id: string; entry_url: string }[]
   active_version_id: string | null
 }
-export type Version = { id: string; config: Config; examples: Example[]; parent: string | null }
+export type Version = {
+  id: string
+  config: Config
+  examples: Example[]
+  parent: string | null
+  replay?: import('./replay.js').Replay
+  samples?: { source_id: string; role: Snap['role']; snapshot_id: string }[]
+}
 export type Job = {
   source_id: string
   url: string

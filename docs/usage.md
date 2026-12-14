@@ -1,5 +1,7 @@
 # 工具与采集规则
 
+需要检查翻页规则、判断网页改版是否破坏旧数据，或查看草稿和版本报告时，参见[跨页检查与历史复验](automatic-replay.md)。
+
 ## 从字段名生成规则
 
 在单个公开列表页上，Agent 可以先提交字段名称。下面的调用会从抓到的 HTML 中查找重复的卡片、列表项和表格行，尝试匹配表头、类名、属性和常见中英文名称。
@@ -44,7 +46,7 @@
 | `dataset_revise` | 提交 `draft_id, expected_revision`，选择 `candidate_config` 或 `use_suggestion`，可附带 `examples`。检查 `publishable`、质量统计和断言错误。 |
 | `dataset_publish` | 提交草稿 ID、最新修订号和预览返回的 `base_version_id`，首次为 null。发布版本固定后才可正式采集。 |
 | `dataset_run` | `start` 使用数据集 ID，`pause / resume / cancel` 使用运行 ID。每次操作提供新的 `request_id`，重复发送同一操作时复用。默认每批 8 个页面任务，每来源上限 50 页，含详情。 |
-| `dataset_read` | `datasets / tasks / runs / records / changes / evidence / conflicts / repairs`。历史查询指定 `as_of_run_id`，分页保留原筛选和排序并回传 `next_cursor`。 |
+| `dataset_read` | `datasets / tasks / runs / records / changes / evidence / conflicts / repairs / replay`。查询历史数据指定 `as_of_run_id`。查询复验报告可指定 `draft_id` 或 `version_id`。分页保留原筛选和排序并回传 `next_cursor`。 |
 | `dataset_export` | `dataset_id, format`，可选 `as_of_run_id, fields`。CSV 包含核实状态与来源。SQLite 的 records 表支持选择字段，history 包含该数据集截至指定轮的完整历史和网页快照。 |
 
 数据库与导出文件位于工作区的 `.dsh-datasets/`。SQLite 使用 `items` 保存版本化的 JSON 文档，`claims` 保存执行租约。备份时应先结束写入，或使用 SQLite 的备份功能。网页快照随运行累积。分享原始数据库或 SQLite 导出前需确认快照内容适合分享。

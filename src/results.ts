@@ -7,7 +7,19 @@ import { summary } from './runner.js'
 import type { Store, RecordRow, Run } from './store.js'
 
 export const readInput = z.object({
-  view: z.enum(['datasets', 'tasks', 'runs', 'records', 'changes', 'evidence', 'repairs', 'conflicts']),
+  view: z.enum([
+    'datasets',
+    'tasks',
+    'runs',
+    'records',
+    'changes',
+    'evidence',
+    'repairs',
+    'conflicts',
+    'replay',
+  ]),
+  draft_id: z.string().optional(),
+  version_id: z.string().optional(),
   dataset_id: z.string().optional(),
   name: z.string().optional(),
   run_id: z.string().optional(),
@@ -51,6 +63,15 @@ export function read(db: Store, a: z.infer<typeof readInput>) {
     .filter((ds) => (!a.name || ds.name === a.name) && (!a.dataset_id || a.dataset_id === ds.id))
   let items: unknown[], asOf: string | undefined
   let latestAttempt: ReturnType<typeof summary> | undefined
+  if (a.view === 'replay') {
+    check(!a.draft_id || !a.version_id, 'Choose draft_id or version_id')
+    const ds = a.dataset_id ?? (a.name ? datasets[0]?.id : undefined)
+    check(ds, 'Provide dataset_id or dataset name', 'NOT_FOUND')
+    const version_id = a.draft_id ? undefined : (a.version_id ?? db.get('dataset', ds).active_version_id)
+    const target = a.draft_id ? db.get('draft', a.draft_id, ds) : db.get('version', version_id ?? '', ds)
+    check(target.replay, 'No replay report. Revise the draft first.', 'NOT_FOUND')
+    return { dataset_id: ds, draft_id: a.draft_id, version_id, items: [target.replay], total: 1 }
+  }
   if (a.view === 'datasets') items = datasets
   else if (a.view === 'tasks') {
     items = datasets
@@ -175,6 +196,10 @@ function sqliteExport(db: Store, path: string, run: Run, fields: string[]) {
       append.run('run', past.id, JSON.stringify(past))
       for (const j of past.jobs) for (const frame of j.frames) snapIds.add(frame)
       for (const example of version.examples) snapIds.add(example.snapshot_id)
+      for (const sample of version.samples ?? []) snapIds.add(sample.snapshot_id)
+      for (const sample of version.replay?.samples ?? []) {
+        if (db.find('snapshot', sample.snapshot_id, run.dataset_id)) snapIds.add(sample.snapshot_id)
+      }
     }
     for (const ev of db.all('evidence', run.dataset_id))
       if (included.has(ev.run_id)) {

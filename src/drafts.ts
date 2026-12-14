@@ -15,6 +15,7 @@ import {
 import type { Store, Draft, Dataset, Example } from './store.js'
 import type { FetchPage } from './capture.js'
 import { discover, proposeRepair, quality } from './suggest.js'
+import { replayHistory, selectHistory } from './replay.js'
 
 export const previewInput = z.object({
   name: z.string().trim().min(1).max(120).optional(),
@@ -27,6 +28,7 @@ export const previewInput = z.object({
   role: z.enum(['list', 'detail']).optional(),
   repair_id: z.string().optional(),
   render: renderSpec.optional(),
+  sample_next: z.boolean().optional(),
   from_version_id: z.string().optional(),
 })
 const exampleSpec = z
@@ -91,6 +93,11 @@ export async function preview(
     repair_id: input.repair_id,
   }
   const start = draft.revision
+  if (input.sample_next)
+    check(
+      !prior && !input.repair_id && !input.link_id && input.role !== 'detail' && ds.sources.length === 1,
+      'sample_next requires a fresh single-source list preview',
+    )
   if (input.field_intents) draft.intents = input.field_intents
   const snaps: Snap[] = []
   const diagnostics: string[] = []
@@ -172,6 +179,46 @@ export async function preview(
         }
     }
   }
+  // Infer the rule on the entry page only. Keep page two as independent evidence.
+  if (input.sample_next) {
+    const candidate = draft.config ?? draft.suggestion?.candidate_config
+    const src = candidate?.sources[0]
+    const first = snaps[0]
+    if (!candidate || !src || !first || src.list.pagination.mode !== 'next')
+      diagnostics.push('next_not_available')
+    else {
+      const parsed = extract(first, src, candidate.fields)
+      if (parsed.issue || !parsed.next) diagnostics.push(parsed.issue ?? 'next_not_available')
+      else if (parsed.next === first.url || parsed.next === src.entry_url)
+        diagnostics.push('pagination_cycle')
+      else {
+        const result = await fetch(
+          {
+            url: parsed.next,
+            source_id: src.source_id,
+            role: 'list',
+            render: input.render ?? src.render,
+            list: src.list,
+          },
+          signal,
+        )
+        check(
+          !result.issue && result.frames.length,
+          'No usable next-page sample',
+          result.issue ?? 'WEB_UNAVAILABLE',
+        )
+        for (const frame of result.frames) {
+          check(
+            frame.url !== first.url && frame.url !== src.entry_url,
+            'Next page redirected to the entry page',
+            'PAGINATION_CYCLE',
+          )
+          draft.samples.push(frame.id)
+          snaps.push(frame)
+        }
+      }
+    }
+  }
   db.tx(() => {
     if (!existing) {
       check(
@@ -184,29 +231,23 @@ export async function preview(
     if (prior) check(db.get('draft', draft.id).revision === start, 'Draft changed', 'REVISION_CONFLICT')
     if (refresh) {
       draft.publishable = false
+      draft.replay = undefined
       draft.revision++
     }
     for (const snap of snaps) db.put('snapshot', snap.id, ds.id, snap)
     db.put('draft', draft.id, ds.id, draft)
   })
   const saved = draft.samples.map((k) => db.get('snapshot', k, ds.id))
-  const repairRun = draft.repair_id && db.get('repair', draft.repair_id, ds.id).run_id
-  const baseline = repairRun
-    ? db
-        .all('run', ds.id)
-        .find(
-          (r) =>
-            r.seq &&
-            r.id !== repairRun &&
-            r.coverage.some(
-              (c) => c.source_id === saved[0]?.source_id && c.complete && !c.issues.length,
-            ),
-        )
-    : undefined
-  const oldSamples = baseline?.jobs
-    .filter((j) => j.source_id === saved[0]?.source_id && j.state === 'done' && j.frames.length)
-    .slice(0, 2)
-    .map((j) => summarize(db.get('snapshot', j.frames[0], ds.id)))
+  const repair = draft.repair_id ? db.get('repair', draft.repair_id, ds.id) : undefined
+  const original = repair ? db.get('version', repair.version_id, ds.id) : undefined
+  const broken = original?.config.sources.find((s) => s.source_id === repair?.source_id)
+  const oldSamples =
+    original && broken
+      ? selectHistory(db, draft, original, broken, repair).flatMap((ref) => {
+          const snap = db.find('snapshot', ref.snapshot_id, ds.id)
+          return snap ? [summarize(snap)] : []
+        })
+      : undefined
   return {
     dataset_id: ds.id,
     draft_id: draft.id,
@@ -219,9 +260,7 @@ export async function preview(
     examples: draft.examples,
     samples: saved.slice(-Math.max(5, ds.sources.length)).map(summarize),
     previous_samples: oldSamples,
-    affected_fields: draft.repair_id
-      ? db.get('repair', draft.repair_id, ds.id).affected_fields
-      : undefined,
+    affected_fields: repair?.affected_fields,
     sample_count: saved.length,
     diagnostics,
     frame_ids: draft.samples,
@@ -291,6 +330,8 @@ export function revise(db: Store, input: z.infer<typeof reviseInput>) {
   )
   if (input.repair_id) check(input.repair_id === draft.repair_id, 'Unknown repair')
   const problems: string[] = []
+  const sample_checks = []
+  const edges = new Map<string, string>()
   const rows: Row[] = [],
     before: Row[] = []
   if (repair) {
@@ -303,6 +344,26 @@ export function revise(db: Store, input: z.infer<typeof reviseInput>) {
   }
   for (const snap of samples) {
     const parsed = trial(config, snap)
+    sample_checks.push({
+      snapshot_id: snap.id,
+      role: snap.role,
+      rows: parsed.rows.length,
+      issue: parsed.issue,
+      invalid_rows: parsed.rows.filter((row) =>
+        Object.values(row.cells).some((c) => !['verified', 'pending'].includes(c.quality)),
+      ).length,
+    })
+    if (parsed.next) {
+      const key = (url: string) => JSON.stringify([snap.source_id, url])
+      edges.set(key(snap.url), key(parsed.next))
+      let cursor: string | undefined = key(snap.url)
+      const visited = new Set<string>()
+      while (cursor && !visited.has(cursor)) {
+        visited.add(cursor)
+        cursor = edges.get(cursor)
+      }
+      if (cursor) problems.push(snap.id + ': pagination_cycle')
+    }
     if (parsed.issue) problems.push(snap.id + ': ' + parsed.issue)
     rows.push(...parsed.rows)
     if (draft.config)
@@ -385,14 +446,17 @@ export function revise(db: Store, input: z.infer<typeof reviseInput>) {
     if (!fields.size && !draft.examples.some((e) => repair.samples.includes(e.snapshot_id) && e.field))
       problems.push('Confirm an example from the changed layout')
   }
+  const replay = replayHistory(db, draft, config, repair)
+  draft.replay = replay
   const previous = draft.config
   if (input.candidate_config) draft.suggestion = undefined
   draft.revision++
   draft.config = config
-  draft.publishable = !problems.length && !collisions.length && !failed.length
+  draft.publishable =
+    !problems.length && !collisions.length && !failed.length && replay.status !== 'blocked'
   if (repair) {
     repair.attempts++
-    repair.history.push({ config, problems, failed, collisions })
+    repair.history.push({ config, problems, failed, collisions, replay })
     db.put('repair', repair.id, ds.id, repair)
   }
   db.put('draft', draft.id, ds.id, draft)
@@ -401,7 +465,9 @@ export function revise(db: Store, input: z.infer<typeof reviseInput>) {
     revision: draft.revision,
     base_version_id: draft.base_version_id,
     publishable: draft.publishable,
+    replay,
     quality: quality(rows, samples, config),
+    sample_checks,
     rows: compact(rows, samples),
     before: compact(before, samples),
     collisions,
@@ -423,16 +489,33 @@ export function publish(db: Store, input: z.infer<typeof publishInput>) {
   check(draft.publishable && draft.config, 'Revise and pass validation first')
   const version = id()
   if (draft.repair_id) {
+    check(
+      draft.replay?.status === 'passed' && draft.replay.revision === draft.revision,
+      'Repeat historical validation before publishing a repair',
+    )
     check(input.confirm_repair, 'Show the repair to the user before confirming')
     const r = db.get('repair', draft.repair_id, ds.id)
     r.published = version
     db.put('repair', r.id, ds.id, r)
+  }
+  const samples = draft.samples.map((snapshot_id) => {
+    const { source_id, role } = db.get('snapshot', snapshot_id, ds.id)
+    return { snapshot_id, source_id, role }
+  })
+  if (draft.repair_id && draft.base_version_id) {
+    const base = db.get('version', draft.base_version_id, ds.id)
+    const untouched = base.samples?.filter(
+      (s) => !samples.some((t) => s.source_id === t.source_id && s.role === t.role),
+    )
+    samples.push(...(untouched ?? []))
   }
   db.put('version', version, ds.id, {
     id: version,
     parent: ds.active_version_id,
     config: draft.config,
     examples: draft.examples,
+    replay: draft.replay,
+    samples,
   })
   ds.active_version_id = version
   db.put('dataset', ds.id, ds.id, ds)
