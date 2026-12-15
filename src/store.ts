@@ -14,6 +14,9 @@ export type Draft = {
   replay?: import('./replay.js').Replay
   intents?: string[]
   previewRender?: import('./rules.js').Render
+  previewRenders?: Record<string, import('./rules.js').Render>
+  sourceIssues?: Record<string, string>
+  inferred?: boolean
   suggestion?: import('./suggest.js').Suggestion
   id: string
   dataset_id: string

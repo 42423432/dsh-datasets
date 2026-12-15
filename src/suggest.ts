@@ -145,14 +145,63 @@ function layouts($: CheerioAPI) {
     .slice(0, 16)
 }
 
-export type Suggestion = {
-  candidate_config?: Config
+type Inference = {
   reason?: string
   unmatched?: string[]
   ambiguous?: string[]
   sampled_rows?: number
   key_basis?: 'id' | 'url' | 'unique_sample'
 }
+export type Suggestion = Inference & {
+  candidate_config?: Config
+  by_source?: (Inference & { source_id: string })[]
+  field_conflicts?: { field: string; types: { source_id: string; type: Field['type'] }[] }[]
+}
+
+export function discoverSources(
+  sources: Dataset['sources'],
+  samples: Snap[],
+  labels: string[],
+  renders: Record<string, Render>,
+): Suggestion {
+  function infer(source: Dataset['sources'][number]): Suggestion {
+    const sample = samples.find((s) => s.source_id === source.source_id && s.role === 'list')
+    if (!sample) return { reason: 'missing_list_sample' }
+    try {
+      return discover(sample, source, labels, renders[source.source_id])
+    } catch {
+      return { reason: 'unsupported_layout' }
+    }
+  }
+  if (sources.length === 1) return infer(sources[0])
+  const configs: Config[] = []
+  const by_source = sources.map((source) => {
+    const { candidate_config, ...report } = infer(source)
+    if (candidate_config) configs.push(candidate_config)
+    return { source_id: source.source_id, ...report }
+  })
+  if (configs.length !== sources.length) return { reason: 'incomplete_sources', by_source }
+
+  // All rules use the same ordered intents, but the DOM can imply different types.
+  const fields = configs[0].fields
+  const field_conflicts = fields.flatMap((field, index) => {
+    if (configs.every((c) => c.fields[index].type === field.type)) return []
+    const types = configs.map((c) => ({
+      source_id: c.sources[0].source_id,
+      type: c.fields[index].type,
+    }))
+    return [{ field: field.id, types }]
+  })
+  if (field_conflicts.length) return { reason: 'field_type_conflict', by_source, field_conflicts }
+  const candidate_config: Config = {
+    schema_version: 1,
+    fields,
+    sources: configs.flatMap((c) => c.sources),
+  }
+  validate(candidate_config)
+  return { candidate_config, by_source }
+}
+
 export function discover(
   snap: Snap,
   source: Dataset['sources'][number],
