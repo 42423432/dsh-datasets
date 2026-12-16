@@ -2,6 +2,12 @@
 
 DSH 从默认分支根目录的 [index.json](../index.json) 读取版本列表。索引中的每个版本指向同一仓库 `dsh-releases` 分支历史中的完整 40 位提交。该分支根目录包含编译后的插件，安装时无需编译 TypeScript。Git 标签指向源码，供查阅和回溯。
 
+## 兼容性和更新入口
+
+DSH「已安装」页只对通过 npm 包名安装的第三方插件批量查询版本，默认推荐正式版。GitHub 安装由「发现」页读取本索引。发布 Git 标签、上传压缩包或日后单独发布 npm 包，都不会改变已有安装的来源。
+
+在支持新版 DSH 前，先用该版本的客户端验证安装、升级和插件加载，再同步修改 `engines.dsh`、`@deepseek-ai/dsh-tools` 的 peer 范围与兼容性测试。DSH 优先检查 `engines.dsh`，发布脚本用它生成新版本索引，保留旧版的兼容声明。
+
 ## 发布步骤
 
 从最新的 `main` 开始，确认本地能读取 `origin/dsh-releases` 的历史。修改版本号时同步提交 `package.json` 和 `package-lock.json`。例如，发布下一个候选版本可以运行以下命令。

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import semver from 'semver'
 import { parseMarketIndex, marketInstallTarget } from '@deepseek-ai/dsh-plugin-market-index'
 
 test('DSH Discover resolves unique Git versions in descending order from one install location', () => {
@@ -22,4 +23,19 @@ test('DSH Discover resolves unique Git versions in descending order from one ins
     commits.add(item.source.commit)
   }
   assert.equal(commits.size, plugin.versions.length)
+})
+
+test('The package and Discover agree on the supported DSH clients', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
+  const range = manifest.engines.dsh
+  assert.equal(range, manifest.peerDependencies['@deepseek-ai/dsh-tools'])
+  for (const version of ['0.3.0-rc.1', '0.3.0-rc.2']) {
+    assert.ok(semver.satisfies(version, range, { includePrerelease: true }), version)
+  }
+  assert.ok(!semver.satisfies('0.3.0-alpha.1', range, { includePrerelease: true }))
+  const { plugins } = JSON.parse(readFileSync(new URL('../index.json', import.meta.url)))
+  const { versions } = plugins.find((p) => p.name === manifest.name)
+  // A new source version is tested before release:prepare adds it to the index.
+  if (versions[0].version === manifest.version) assert.equal(versions[0].engines.dsh, range)
+  else assert.ok(semver.gt(manifest.version, versions[0].version))
 })

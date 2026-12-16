@@ -28,11 +28,16 @@ if (current && current !== parent)
   throw new Error('Local dsh-releases and index.json disagree. Check both before releasing.')
 if (parent) git('cat-file', '-e', parent + '^{commit}')
 
+const toolsRange = manifest.peerDependencies['@deepseek-ai/dsh-tools']
+const dshRange = manifest.engines?.dsh ?? toolsRange
+if (!dshRange || dshRange !== toolsRange)
+  throw new Error('Keep engines.dsh and the dsh-tools peer range in sync before releasing.')
+
 const entry = {
   version,
   publishTimestamp: Number(git('show', '-s', '--format=%ct', source)),
   source: { type: 'git', url, commit: source },
-  engines: { dsh: manifest.peerDependencies['@deepseek-ai/dsh-tools'] },
+  engines: { dsh: dshRange },
 }
 plugin.versions.unshift(entry)
 const validate = () =>
