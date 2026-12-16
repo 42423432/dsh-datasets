@@ -46,6 +46,8 @@ npm view dsh-datasets dist-tags --registry=https://registry.npmjs.org/
 
 第一条只打包并预演。带 `--publish` 时会先核对远端安装提交，再发布到公共 npm。正式版使用 `latest`，候选版使用 `next`。不要将候选版标记为正式版。发布后用 `npm view dsh-datasets@<版本> dist.integrity` 核对脚本输出的完整性摘要。若 npm 发布失败，保留已发布的 Git 提交，解决授权问题后重试 npm 步骤。
 
+npm 接受发布后可能需要几分钟处理。首次发布期间可能短暂显示 `0.0.0-stage`，请等待目标版本可见再下载，避免缓存旧的 404 响应。可用 `npm pack dsh-datasets@<版本> --ignore-scripts` 在空目录下载并对照本地安装包。
+
 在独立 DSH 配置中按包名安装，确认来源是 npm，刷新「已安装」检查更新。测试升级时使用低于目标版本的旧版，确认更新后插件保持启用并能打开设置。
 
 ## 验证 GitHub 更新
