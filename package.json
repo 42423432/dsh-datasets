@@ -1,6 +1,6 @@
 {
   "name": "dsh-datasets",
-  "version": "0.2.0-rc.5",
+  "version": "0.2.0",
   "type": "module",
   "description": "Versioned web datasets for DeepSeek Harness with replayable corrections and field evidence",
   "engines": {
@@ -42,5 +42,24 @@
     "ipaddr.js": "^2.2.0",
     "playwright-core": "^1.56.1",
     "zod": "^4.1.0"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/42423432/dsh-datasets.git"
+  },
+  "homepage": "https://github.com/42423432/dsh-datasets#readme",
+  "bugs": {
+    "url": "https://github.com/42423432/dsh-datasets/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "web-scraping",
+    "datasets"
+  ]
 }
