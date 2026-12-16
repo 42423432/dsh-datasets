@@ -1,0 +1,38 @@
+# 发布到 DSH 客户端
+
+DSH 从默认分支根目录的 [index.json](../index.json) 读取版本列表。索引中的每个版本指向同一仓库 `dsh-releases` 分支历史中的完整 40 位提交。该分支根目录包含编译后的插件，安装时无需编译 TypeScript。Git 标签指向源码，供查阅和回溯。
+
+## 发布步骤
+
+从最新的 `main` 开始，确认本地能读取 `origin/dsh-releases` 的历史。修改版本号时同步提交 `package.json` 和 `package-lock.json`。例如，发布下一个候选版本可以运行以下命令。
+
+```sh
+git fetch origin main dsh-releases
+npm ci
+npm version prerelease --preid=rc --no-git-tag-version
+git add package.json package-lock.json
+git commit -m "Bump plugin version"
+npm run release:prepare
+```
+
+`release:prepare` 读取已提交的 HEAD，在临时目录中安装依赖、运行测试并打包。它移除仅用于开发的依赖和脚本，检查运行入口，用 DSH 官方解析器校验索引，最后创建本地安装提交并更新 `index.json`。已发布版本不会被覆盖。若本地发布分支与索引不一致，先核对并快进分支，保留尚未推送的发布。
+
+检查索引中版本、DSH 兼容范围和安装提交。确认后把索引和安装分支一起推送。以下命令假设当前分支可快进远端 `main`。
+
+```sh
+git diff -- index.json
+git log -1 --stat dsh-releases
+git add index.json
+git commit -m "Update DSH plugin index"
+git push --atomic origin HEAD:main dsh-releases
+```
+
+## 验证更新
+
+1. 在隔离的 DSH profile 中启用「自定义插件索引」，将本仓库地址添加到「发现」。通过条目详情的版本列表安装上一版，或使用脚本打印的上一版完整 Git 安装地址。
+2. 刷新「发现」，核对目标版本，确认更新。检查「已安装」的当前版本、启用状态和「设置 → 网页采集」。如果 DSH 提示重启，重启该 profile。
+3. 再次刷新，确认没有重复提示。Git 更新要求来源仓库和包目录一致，版本严格递增。当前索引只有预发布版，DSH 默认推荐兼容的最新候选版。加入正式版后，默认推荐兼容的最新正式版。
+
+## 其他安装方式
+
+无法使用 Git 索引时，可在「添加索引源」中输入 `https://raw.githubusercontent.com/42423432/dsh-datasets/main/index.json`。安装程序仍需访问 GitHub。Headless 可用 `dsh plugin --profile headless add "git+https://github.com/42423432/dsh-datasets.git#<完整安装提交>"`，替换为索引中 `source.commit` 的值。不同 profile 独立管理插件。

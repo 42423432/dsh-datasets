@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "title": "DSH Datasets",
+  "plugins": [
+    {
+      "name": "dsh-datasets",
+      "title": {
+        "zh": "DSH Datasets 网页采集",
+        "en": "DSH Datasets"
+      },
+      "description": {
+        "zh": "从多个网站采集结构化数据，查看变更与字段证据，导出 CSV 或 SQLite。",
+        "en": "Collect structured web datasets, track changes, inspect evidence and export CSV or SQLite."
+      },
+      "author": "42423432",
+      "homepage": "https://github.com/42423432/dsh-datasets",
+      "repository": {
+        "url": "https://github.com/42423432/dsh-datasets"
+      },
+      "metadata": {
+        "keywords": [
+          "爬虫",
+          "网页采集",
+          "数据集",
+          "crawler",
+          "CSV",
+          "SQLite"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.2.0-rc.4",
+          "publishTimestamp": 1797404268,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/42423432/dsh-datasets",
+            "commit": "8da00967ec966fb4ad310ca8e21d4acbc75e008e"
+          },
+          "engines": {
+            "dsh": "0.3.0-rc.1"
+          }
+        },
+        {
+          "version": "0.2.0-rc.3",
+          "publishTimestamp": 1797324008,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/42423432/dsh-datasets",
+            "commit": "47d5c1900a29e332fb7a34f1478cf64531241cbd"
+          },
+          "engines": {
+            "dsh": "0.3.0-rc.1"
+          }
+        }
+      ]
+    }
+  ]
+}
