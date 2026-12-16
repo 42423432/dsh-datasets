@@ -39,3 +39,16 @@ test('The package and Discover agree on the supported DSH clients', () => {
   if (versions[0].version === manifest.version) assert.equal(versions[0].engines.dsh, range)
   else assert.ok(semver.gt(manifest.version, versions[0].version))
 })
+
+test('npm publishes the DSH bundle and client under the same package name as Discover', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
+  const { plugins } = JSON.parse(readFileSync(new URL('../index.json', import.meta.url)))
+  assert.equal(manifest.name, plugins[0].name)
+  assert.equal(manifest.repository.url, 'git+' + plugins[0].repository.url + '.git')
+  assert.equal(manifest.publishConfig.registry, 'https://registry.npmjs.org/')
+  assert.equal(manifest.publishConfig.access, 'public')
+  for (const path of [manifest.main, manifest.exports['./client'], manifest.dsh.bundle.patch]) {
+    const file = path.replace(/^\.\//, '')
+    assert.ok(manifest.files.some(dir => file === dir || file.startsWith(dir + '/')), path)
+  }
+})

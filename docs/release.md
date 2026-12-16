@@ -4,11 +4,11 @@ DSH 从默认分支根目录的 [index.json](../index.json) 读取版本列表�
 
 ## 兼容性和更新入口
 
-DSH「已安装」页只对通过 npm 包名安装的第三方插件批量查询版本，默认推荐正式版。GitHub 安装由「发现」页读取本索引。发布 Git 标签、上传压缩包或日后单独发布 npm 包，都不会改变已有安装的来源。
+DSH「已安装」页只对通过 npm 包名安装的第三方插件批量查询版本，默认推荐正式版。GitHub 安装由「发现」页读取本索引。发布 Git 标签、上传压缩包或单独发布 npm 包，都不会改变已有安装的来源。
 
 在支持新版 DSH 前，先用该版本的客户端验证安装、升级和插件加载，再同步修改 `engines.dsh`、`@deepseek-ai/dsh-tools` 的 peer 范围与兼容性测试。DSH 优先检查 `engines.dsh`，发布脚本用它生成新版本索引，保留旧版的兼容声明。
 
-## 发布步骤
+## 构建 GitHub 和 npm 共用的安装文件
 
 从最新的 `main` 开始，确认本地能读取 `origin/dsh-releases` 的历史。修改版本号时同步提交 `package.json` 和 `package-lock.json`。例如，发布下一个候选版本可以运行以下命令。
 
@@ -33,11 +33,26 @@ git commit -m "Update DSH plugin index"
 git push --atomic origin HEAD:main dsh-releases
 ```
 
-## 验证更新
+## 发布到 npm
+
+在含有 `dsh-releases` 历史的仓库中运行。脚本从索引指向的 Git 提交生成 `.tgz`，校验包名、版本、DSH 兼容性与入口。首次发布前，确认有权使用包名并使用启用双重验证的 npm 账号。不要提交凭据。
+
+```sh
+npm run release:npm
+npm login --registry=https://registry.npmjs.org/
+npm run release:npm -- --publish
+npm view dsh-datasets dist-tags --registry=https://registry.npmjs.org/
+```
+
+第一条只打包并预演。带 `--publish` 时会先核对远端安装提交，再发布到公共 npm。正式版使用 `latest`，候选版使用 `next`。不要将候选版标记为正式版。发布后用 `npm view dsh-datasets@<版本> dist.integrity` 核对脚本输出的完整性摘要。若 npm 发布失败，保留已发布的 Git 提交，解决授权问题后重试 npm 步骤。
+
+在独立 DSH 配置中按包名安装，确认来源是 npm，刷新「已安装」检查更新。测试升级时使用低于目标版本的旧版，确认更新后插件保持启用并能打开设置。
+
+## 验证 GitHub 更新
 
 1. 在隔离的 DSH profile 中启用「自定义插件索引」，将本仓库地址添加到「发现」。通过条目详情的版本列表安装上一版，或使用脚本打印的上一版完整 Git 安装地址。
 2. 刷新「发现」，核对目标版本，确认更新。检查「已安装」的当前版本、启用状态和「设置 → 网页采集」。如果 DSH 提示重启，重启该 profile。
-3. 再次刷新，确认没有重复提示。Git 更新要求来源仓库和包目录一致，版本严格递增。当前索引只有预发布版，DSH 默认推荐兼容的最新候选版。加入正式版后，默认推荐兼容的最新正式版。
+3. 再次刷新，确认没有重复提示。Git 更新要求来源仓库和包目录一致，版本严格递增。DSH 默认推荐兼容的最新正式版。
 
 ## 其他安装方式
 
