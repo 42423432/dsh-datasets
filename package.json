@@ -1,18 +1,33 @@
 {
   "name": "dsh-datasets",
-  "version": "0.2.0-rc.3",
+  "version": "0.2.0-rc.4",
   "type": "module",
   "description": "Versioned web datasets for DeepSeek Harness with replayable corrections and field evidence",
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
   },
   "main": "dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
   "files": [
     "dist",
+    "client.js",
     "cordis.patch.yml",
     "README.md"
   ],
   "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    },
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
@@ -21,6 +36,7 @@
     "@deepseek-ai/dsh-tools": "0.3.0-rc.1"
   },
   "dependencies": {
+    "@deepseek-ai/schemastery": "3.20.0",
     "cheerio": "1.1.2",
     "ipaddr.js": "^2.2.0",
     "playwright-core": "^1.56.1",

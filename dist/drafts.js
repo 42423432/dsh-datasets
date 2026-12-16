@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { check, Problem, id, configSpec, validate, extract, summarize, renderSpec, urlOf, } from './rules.js';
 import { discoverSources, proposeRepair, quality } from './suggest.js';
 import { replayHistory, selectHistory } from './replay.js';
-export const previewInput = z.object({
+export const previewInput = (timeoutSeconds) => z.object({
     name: z.string().trim().min(1).max(120).optional(),
     entry_urls: z.array(z.url()).min(1).max(20).optional(),
     field_intents: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
@@ -12,7 +12,11 @@ export const previewInput = z.object({
     link_id: z.string().optional(),
     role: z.enum(['list', 'detail']).optional(),
     repair_id: z.string().optional(),
-    render: renderSpec.optional(),
+    render: renderSpec
+        .extend({
+        timeout_ms: renderSpec.shape.timeout_ms.removeDefault().default(timeoutSeconds * 1000),
+    })
+        .optional(),
     sample_next: z.boolean().optional(),
     from_version_id: z.string().optional(),
 });

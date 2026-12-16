@@ -19,7 +19,7 @@ export function selectHistory(db, draft, base, source, repair) {
         const coverage = JSON.parse(String(item.coverage)).find((c) => c.source_id === source_id);
         if (!coverage ||
             (!coverage.complete && !coverage.issues.includes('page_budget')) ||
-            coverage.issues.some((issue) => issue !== 'page_budget'))
+            coverage.issues.some((issue) => issue !== 'page_budget' && issue !== 'detail_page_budget'))
             continue;
         const jobs = JSON.parse(String(item.jobs)).filter((j) => j.source_id === source_id && j.state === 'done' && !j.issue);
         for (const role of roles)
