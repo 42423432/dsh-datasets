@@ -2,18 +2,21 @@
 
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的网页采集插件。用同一组字段名为多个网站分别生成采集规则，按来源检查样本质量，保存为可更新的数据集。支持跨页验证、历史快照回放、变更追踪和 CSV / SQLite 导出。
 
-## 安装
+## 安装与更新
 
-需要 DSH `0.3.0-rc.1`，推荐使用 Node.js `24.22.3`。从源码安装时，先按下方[开发](#开发)步骤生成 `.tgz` 安装包。然后在安装包所在目录运行：
+适用于 DSH `0.3.0-rc.1` 和 `0.3.0-rc.2`。在客户端打开 **插件 → 实验性插件**，启用 **自定义插件索引**。
 
-```sh
-dsh plugin --profile web add "file:$PWD/dsh-datasets-0.2.0-rc.4.tgz"
-dsh web
-```
+1. 打开 **插件 → 发现 → 添加索引源**。
+2. 粘贴 `https://github.com/42423432/dsh-datasets`，文件路径和 Git 引用留空。
+3. 选择 **DSH Datasets 网页采集**，点击 **安装** 并启用。
 
-使用 Headless 时，将第一条命令中的 `web` 换成 `headless`。采集动态网页时，可用环境变量 `DSH_DATASETS_CHROMIUM` 指定 Chrome、Edge 或 Chromium 的可执行文件路径。
+**GitHub 来源的更新入口是「插件 → 发现」**。选择此索引并刷新，有兼容的新版时点击 **更新**。「已安装」页的批量更新只检查按包名从 npm 安装的第三方插件。
 
-在 DSH Web 的 **设置 → 网页采集** 中调整列表页和详情页上限、每批任务数、重试次数、读取条数和浏览器超时。点击「保存」后对当前配置生效。详见[插件设置](docs/usage.md#插件设置)。
+DSH 升到 RC.2 后，插件 RC.3 和 RC.4 会显示不兼容。通过本索引安装的用户可以在「发现」更新到 RC.5，无需放行旧版。
+
+从本地 `.tgz`、目录、分支或标签安装的用户，需要先在「已安装」中卸载旧插件，再按上面的步骤安装一次。保留工作区中的 `.dsh-datasets/`，并在迁移前记下自定义设置。
+
+在 **设置 → 网页采集** 调整采集参数。动态网页可通过 `DSH_DATASETS_CHROMIUM` 指定浏览器路径。参见[插件设置](docs/usage.md#插件设置)。
 
 ## 快速开始
 
@@ -29,10 +32,12 @@ dsh web
 
 ## 开发
 
+使用 Node.js `24.22.3`。本地打包用于开发测试和离线安装。
+
 ```sh
 npm ci
 npm test
 npm pack
 ```
 
-[工具与采集规则](docs/usage.md) · [静态页面示例](examples/node.json) · [动态页面示例](examples/quotes.json)
+[发布新版本](docs/release.md) · [工具与采集规则](docs/usage.md) · [静态页面示例](examples/node.json) · [动态页面示例](examples/quotes.json)
