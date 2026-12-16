@@ -29,6 +29,18 @@
       },
       "versions": [
         {
+          "version": "0.2.0-rc.5",
+          "publishTimestamp": 1797405940,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/42423432/dsh-datasets",
+            "commit": "a16ae824b3cfd4f5d68e251d9e3e0a3c21388ace"
+          },
+          "engines": {
+            "dsh": "0.3.0-rc.1 || 0.3.0-rc.2"
+          }
+        },
+        {
           "version": "0.2.0-rc.4",
           "publishTimestamp": 1797404268,
           "source": {
