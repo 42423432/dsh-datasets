@@ -5,6 +5,7 @@ import {
   configSpec,
   extract,
   normalize,
+  pageCounter,
   validate,
   type Config,
   type Field,
@@ -26,13 +27,14 @@ const tokens = (s: string) =>
     .filter(Boolean)
 const classes = (n: Node) => (n.attr('class') ?? '').split(/\s+/).filter((c) => identifier.test(c))
 const aliases: Record<string, string[]> = {
-  title: ['标题', '书名', '名称', 'title', 'name', 'headline'],
-  url: ['链接', '网址', '详情链接', 'url', 'href', 'link'],
+  title: ['标题', '书名', '名称', '新闻标题', '文章标题', 'title', 'name', 'headline'],
+  url: ['链接', '网址', '详情链接', '原文链接', '文章链接', 'url', 'href', 'link'],
   price: ['价格', '价格原文', '售价', 'price', 'cost'],
   author: ['作者', 'author', 'writer'],
   quote: ['引文', '名言', '语录', 'quote', 'text', '正文'],
   id: ['编号', 'id', 'code', 'sku', '编码'],
-  date: ['日期', '日期时间', 'date', 'datetime'],
+  date: ['日期', '日期时间', '发布时间', '发布日期', '时间', 'date', 'datetime'],
+  category: ['栏目', '分类', '频道', 'category', 'channel'],
   status: ['状态', 'status', 'stage'],
 }
 function intent(label: string, index: number) {
@@ -62,9 +64,18 @@ function options($: CheerioAPI, row: Node) {
     const names = [...cls.flatMap(tokens), ...cls, label, n.attr('itemprop') ?? '', tag].map((x) =>
       x.toLowerCase(),
     )
-    if (heading || /^h[1-6]$/.test(tag)) names.push('title')
+    if ((heading && tag === 'a') || /^h[1-6]$/.test(tag)) names.push('title')
     const paths = cls.map((c) => tag + '.' + c)
+    if (tag === 'a') {
+      const parentClasses = classes(n.parent() as Node)
+      const terms = parentClasses.flatMap(tokens)
+      if (terms.some((term) => ['bt', 'title', 'headline'].includes(term))) names.push('title')
+      if (terms.some((term) => ['lm', 'category', 'channel'].includes(term))) names.push('category')
+      for (const c of parentClasses) paths.push('.' + c + ' > a')
+    }
     if (heading) paths.push(parent + ' > ' + tag)
+    if (tag === 'span' && parent === 'span')
+      for (const c of classes(n.parent() as Node)) paths.push('span.' + c + ' > span')
     if (column >= 0) {
       const attr = cell.attr('data-label')
       const prefix =
@@ -82,6 +93,12 @@ function options($: CheerioAPI, row: Node) {
             return hit.length === 1 && hit[0] === el
           })
     if (!selector) continue
+    if (
+      !n.children().length &&
+      /^\d{1,4}[-/.]\d{1,2}(?:[-/.]\d{1,2})?(?:\s+\d\d?:\d\d(?::\d\d)?)?$/.test(n.text().trim()) &&
+      (names.includes('time') || tag === 'span')
+    )
+      names.push('date')
     const add = (attr?: string, extra: string[] = []) => {
       const value = (attr ? n.attr(attr) : n.text())?.replace(/\s+/g, ' ').trim()
       if (value && value.length <= 2000)
@@ -93,7 +110,7 @@ function options($: CheerioAPI, row: Node) {
     }
     if (tag === 'a') {
       add('href', ['url'])
-      add('title', ['title'])
+      add('title', names.includes('title') ? [] : ['title', 'tooltip'])
     }
     if (tag === 'time') add('datetime', ['date'])
     if (!n.children().length || ['td', 'th', 'a', 'time'].includes(tag)) add()
@@ -103,6 +120,7 @@ function options($: CheerioAPI, row: Node) {
 function score(o: Option, field: ReturnType<typeof intent>) {
   if ((field.id === 'url') !== (o.attr === 'href')) return 0
   if (!o.names.some((n) => field.terms.has(n))) return 0
+  if (field.id === 'title' && o.names.includes('tooltip')) return 0.5
   return (
     1 +
     Number(o.names.includes(field.label.toLowerCase())) * 3 +
@@ -131,6 +149,18 @@ function layouts($: CheerioAPI) {
       .slice(0, 3)
       .map((c) => tag + '.' + c)
     if (tag === 'tr') paths.unshift('tbody > tr')
+    if (tag === 'li') {
+      const parent = node.parent() as Node
+      const id = parent.attr('id')
+      const listTag = parent[0]?.name
+      if (listTag === 'ul' || listTag === 'ol') {
+        const suffix = ' > li:not(:empty)'
+        if (id && identifier.test(id)) paths.push('#' + id + suffix)
+        for (const c of classes(parent).slice(0, 2)) paths.push(listTag + '.' + c + suffix)
+        for (const c of classes(parent.parent() as Node).slice(0, 2))
+          paths.push('.' + c + ' > ' + listTag + suffix)
+      }
+    }
     if (tag === 'article' || tag === 'li') paths.push(tag)
     if (node.attr('data-id')) paths.unshift(tag + '[data-id]')
     if (node.attr('role') === 'listitem') paths.unshift('[role=listitem]')
@@ -140,7 +170,9 @@ function layouts($: CheerioAPI) {
     .filter(([, count]) => count >= 2)
     .sort(
       (a, b) =>
-        Number(/^(tbody|article)/.test(b[0])) - Number(/^(tbody|article)/.test(a[0])) || b[1] - a[1],
+        Number(/^(tbody|article)/.test(b[0])) - Number(/^(tbody|article)/.test(a[0])) ||
+        Number(a[0] === 'li') - Number(b[0] === 'li') ||
+        b[1] - a[1],
     )
     .slice(0, 16)
 }
@@ -202,6 +234,46 @@ export function discoverSources(
   return { candidate_config, by_source }
 }
 
+function pagination($: CheerioAPI): Source['list']['pagination'] {
+  const enabled = ':not(.disabled):not([disabled]):not([aria-disabled="true"])'
+  const next = [
+    'a[rel~="next"]' + enabled,
+    'li.next' + enabled + ' a' + enabled,
+    'a.next' + enabled,
+    '.pager a:last-child:contains("下一页")',
+    '.pager a:last-child:contains(">")',
+    '.pagebox > span + a',
+  ].find((sel) => {
+    const link = $(sel)
+    if (
+      link.length !== 1 ||
+      !link.attr('href') ||
+      link.closest('.disabled,[disabled],[aria-disabled="true"]').length
+    )
+      return false
+    if (sel.startsWith('.pagebox'))
+      return (
+        /^\d+$/.test(link.prev().text().trim()) && Number(link.text()) === Number(link.prev().text()) + 1
+      )
+    if (sel.startsWith('.pager')) return /^(下一页|>)$/.test(link.text().trim())
+    return true
+  })
+  if (!next) return { mode: 'single' }
+  const counter = ['.pager .current', '.pagination .current', '.pagination .page-count'].find(
+    (sel) => $(sel).length === 1 && pageCounter($(sel).text()),
+  )
+  const end = next.startsWith('.pagebox')
+    ? '.pagebox > span:last-child:not(:first-child)'
+    : next.startsWith('.pager')
+      ? '.pager > .current:last-child:not(:first-child)'
+      : next.startsWith('li.next')
+        ? 'li.next.disabled,li.next[aria-disabled="true"],li.next a.disabled,li.next a[aria-disabled="true"]'
+        : next.startsWith('a.next')
+          ? 'a.next.disabled,a.next[aria-disabled="true"],span.next.disabled'
+          : 'a[rel~="next"].disabled,a[rel~="next"][aria-disabled="true"],li.next.disabled'
+  return { mode: 'next', next_selector: next, end_selector: end, end_counter_selector: counter }
+}
+
 export function discover(
   snap: Snap,
   source: Dataset['sources'][number],
@@ -242,7 +314,7 @@ export function discover(
       const type =
         i.id === 'url'
           ? 'url'
-          : o.attr === 'datetime' || (i.id === 'date' && /^\d{4}-\d\d-\d\d/.test(o.value))
+          : o.attr === 'datetime' || (i.id === 'date' && /^\d{4}-\d\d-\d\d(?:$|T)/.test(o.value))
             ? 'date'
             : 'string'
       fields.push({ id: i.id, label: i.label, type, required: true })
@@ -253,7 +325,6 @@ export function discover(
       best = { reason: 'unresolved_fields', unmatched, ambiguous }
     }
     if (fields.length !== labels.length) continue
-    const next = ['a[rel~="next"]', 'li.next a', 'a.next'].find((sel) => $(sel).length === 1)
     const interaction = render?.mode === 'browser' && render.advance !== 'none'
     const src: Source = {
       ...source,
@@ -263,11 +334,7 @@ export function discover(
       list: {
         container_selector: 'body',
         row_selector: path,
-        pagination: interaction
-          ? { mode: 'interaction' }
-          : next
-            ? { mode: 'next', next_selector: next }
-            : { mode: 'single' },
+        pagination: interaction ? { mode: 'interaction' } : pagination($),
       },
     }
     const parsed = extract(snap, src, fields)

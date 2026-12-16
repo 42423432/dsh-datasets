@@ -3,14 +3,16 @@ import { check, extract, hash, id, Problem, type Config, type Snap } from './rul
 import type { Store, Run, Job } from './store.js'
 import type { FetchPage } from './capture.js'
 import { finalize } from './compare.js'
+import type { Preferences } from './settings.js'
 
 export const runInput = z.object({
   mode: z.enum(['start', 'pause', 'resume', 'cancel']).default('start'),
   dataset_id: z.string().optional(),
   run_id: z.string().optional(),
   request_id: z.string().min(1).max(150),
-  max_pages: z.int().min(1).max(500).default(50),
-  batch_size: z.int().min(1).max(50).default(8),
+  max_pages: z.int().min(1).max(500).optional(),
+  max_detail_pages: z.int().min(0).max(500).optional(),
+  batch_size: z.int().min(1).max(50).optional(),
 })
 type Args = z.infer<typeof runInput>
 const active = ['running', 'queued', 'paused']
@@ -24,6 +26,9 @@ export function summary(r: Run) {
     run_id: r.id,
     dataset_id: r.dataset_id,
     version_id: r.version_id,
+    max_pages: r.budget,
+    max_detail_pages: r.detailBudget ?? 0,
+    retries: r.retries ?? 2,
     status: r.status,
     created_at: r.created_at,
     updated_at: r.updated_at,
@@ -31,7 +36,8 @@ export function summary(r: Run) {
       discovered: r.jobs.length,
       processed: r.jobs.filter((j) => j.state !== 'todo' && j.attempts > 0).length,
       failed: r.jobs.filter((j) => j.state === 'failed' && j.attempts > 0).length,
-      skipped: r.jobs.filter((j) => j.issue === 'page_budget').length,
+      skipped: r.jobs.filter((j) => j.issue === 'page_budget' || j.issue === 'detail_page_budget')
+        .length,
       records: r.records.length,
       changes: r.changes.length,
       requests: r.jobs.reduce((n, j) => n + j.attempts, 0),
@@ -106,16 +112,20 @@ function discover(r: Run, j: Job, s: Snap, config: Config) {
   for (const row of parsed.rows) if (row.detail && row.key) enqueue(row.detail, 'detail')
 }
 function nextJob(r: Run) {
+  // A shared cap includes both roles. Finish rows from the current list before
+  // discovering more. A delayed retry still owns its page in the budget.
+  const bucket = (j: Job) => (r.detailBudget ? j.role + ':' + j.source_id : j.source_id)
   const processed = new Map<string, number>()
   for (const page of r.jobs)
-    if (page.state !== 'todo') processed.set(page.source_id, (processed.get(page.source_id) ?? 0) + 1)
-  for (const role of ['list', 'detail'] as const) {
+    if (page.attempts > 0) processed.set(bucket(page), (processed.get(bucket(page)) ?? 0) + 1)
+  for (const role of ['detail', 'list'] as const) {
     for (const task of r.jobs) {
       if (task.role !== role || task.state !== 'todo') continue
       if (task.retryAt && task.retryAt > Date.now()) continue
-      if ((processed.get(task.source_id) ?? 0) < r.budget) return task
+      const separate = role === 'detail' && r.detailBudget
+      if (task.attempts || (processed.get(bucket(task)) ?? 0) < (separate || r.budget)) return task
       task.state = 'failed'
-      task.issue = 'page_budget'
+      task.issue = separate ? 'detail_page_budget' : 'page_budget'
     }
   }
 }
@@ -184,7 +194,7 @@ async function processPage(
     if (signal.aborted || (err instanceof Problem && err.code === 'LEASE_LOST')) throw err
     const code = err instanceof Problem ? err.code : ((err as { code?: string }).code ?? 'FETCH_ERROR')
     if (
-      j.attempts < 3 &&
+      j.attempts <= (r.retries ?? 2) &&
       /^(HTTP_429|HTTP_5|FETCH_ERROR|WEB_FETCH_TIMEOUT|ECONN|ETIMEDOUT)/.test(code)
     ) {
       j.retryAt = Date.now() + 500 * 2 ** j.attempts
@@ -199,16 +209,26 @@ async function processPage(
   })
 }
 
-export async function run(db: Store, a: Args, fetch: FetchPage, signal?: AbortSignal) {
+export async function run(
+  db: Store,
+  a: Args,
+  fetch: FetchPage,
+  signal: AbortSignal | undefined,
+  settings: Preferences,
+) {
   const init = db.tx(() => {
     const dsid = a.mode === 'start' ? a.dataset_id : db.get('run', a.run_id ?? '').dataset_id
     check(dsid, 'dataset_id required')
     const ds = db.get('dataset', dsid)
     const key = JSON.stringify([ds.id, a.request_id])
-    const digest = hash(a)
+    // Hash only the caller's arguments, so changing a preference never breaks a retry.
+    const digest = 'v2:' + hash(a)
     const prior = db.find('request', key)
     if (prior) {
-      check(prior.digest === digest, 'Request ID already used for different input', 'REQUEST_CONFLICT')
+      const expected = prior.digest.startsWith('v2:')
+        ? digest
+        : hash({ ...a, max_pages: a.max_pages ?? 50, batch_size: a.batch_size ?? 8 })
+      check(prior.digest === expected, 'Request ID already used for different input', 'REQUEST_CONFLICT')
       return { answer: prior.result ?? summary(db.get('run', prior.run_id)) }
     }
     let r: Run
@@ -232,7 +252,9 @@ export async function run(db: Store, a: Args, fetch: FetchPage, signal?: AbortSi
         conflicts: [],
         generation: 0,
         lease: 0,
-        budget: a.max_pages,
+        budget: a.max_pages ?? settings.maxPages,
+        detailBudget: a.max_detail_pages ?? settings.maxDetailPages,
+        retries: settings.retries,
         jobs: config.sources.map((s) => job(s.source_id, s.entry_url, 'list')),
       }
     } else {
@@ -268,7 +290,7 @@ export async function run(db: Store, a: Args, fetch: FetchPage, signal?: AbortSi
   const stop = AbortSignal.any([control.signal, AbortSignal.timeout(55000), ...(signal ? [signal] : [])])
   const start = Date.now()
   try {
-    for (let n = 0; n < a.batch_size && Date.now() - start < 40000; n++) {
+    for (let n = 0; n < (a.batch_size ?? settings.batchSize) && Date.now() - start < 40000; n++) {
       stop.throwIfAborted()
       if (r.pause) break
       const task = nextJob(r)

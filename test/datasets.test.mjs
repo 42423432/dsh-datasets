@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { call, apply } from '../dist/index.js'
+import { call, apply, Config } from '../dist/index.js'
+import { preferences } from '../dist/settings.js'
 import { fetcher } from '../dist/capture.js'
 import { id, Problem } from '../dist/rules.js'
 import { Store } from '../dist/store.js'
@@ -25,7 +26,7 @@ function fixture(t) {
     if (!response) throw new Problem('HTTP_404', 'missing')
     return { actions: 0, frames: [snap(target, response)] }
   }
-  const invoke = (name, args) => call(dir, fetch, 'dataset_' + name, args)
+  const invoke = (name, args, settings) => call(dir, fetch, 'dataset_' + name, args, undefined, settings)
   async function start(name = 'demo', urls = [site]) {
     const p = await invoke('preview', { name, entry_urls: urls })
     const config = {
@@ -1089,4 +1090,222 @@ test('cancellation of a multi-source preview does not save a partial draft', asy
   f.pages.set(site, bookCards)
   f.pages.set(catalog, bookTable())
   assert.equal((await f.invoke('preview', bookPreview)).sample_count, 2)
+})
+
+test('DSH config validates whole numbers and registered tools follow live preference changes', async (t) => {
+  const f = fixture(t)
+  for (const input of [
+    { maxPages: 501 },
+    { batchSize: 1.1 },
+    { retries: -1 },
+    { readLimit: 0 },
+    { browserTimeoutSeconds: 46 },
+  ])
+    assert.throws(() => Config(input))
+  assert.deepEqual(preferences(Config({})), {
+    maxPages: 50,
+    maxDetailPages: 0,
+    batchSize: 8,
+    retries: 2,
+    readLimit: 15,
+    browserTimeoutSeconds: 30,
+  })
+  await f.start('one')
+  await f.start('two')
+  const config = Config({ readLimit: 1 })
+  const tools = {}
+  apply(
+    {
+      workingDirectory: { ensure: () => f.dir, host: () => undefined },
+      tools: {
+        register(tool) {
+          tools[tool.name] = tool
+        },
+      },
+    },
+    config,
+  )
+  const read = async (args = {}) =>
+    (await tools.dataset_read.execute({ view: 'datasets', ...args }, { agent: { session: {} } })).items
+  assert.equal((await read()).length, 1)
+  assert.equal((await read({ limit: 2 })).length, 2)
+  config.readLimit = Config({ readLimit: 2 }).readLimit
+  assert.equal((await read()).length, 2)
+})
+
+test('new runs honor profile defaults, retries keep their request identity, and resume keeps the original page budget', async (t) => {
+  const f = fixture(t)
+  const next = '<a rel="next" href="/second">next</a>'
+  f.pages.set(site, html(undefined, 'A', next))
+  f.pages.set(site + 'second', html(undefined, 'B', '<a rel="next" href="/third">next</a>'))
+  const { p, config } = await f.start()
+  config.sources[0].list.pagination = { mode: 'next', next_selector: 'a[rel=next]' }
+  await f.save(p, config)
+  const first = preferences(Config({ maxPages: 2, batchSize: 1, retries: 0 }))
+  const later = preferences(Config({ maxPages: 4, batchSize: 4, retries: 3 }))
+  const args = { dataset_id: p.dataset_id, request_id: 'initial' }
+  const start = await f.invoke('run', args, first)
+  assert.equal(start.status, 'paused')
+  assert.equal(start.counts.requests, 1)
+  assert.deepEqual(await f.invoke('run', args, later), JSON.parse(JSON.stringify(start)))
+  await assert.rejects(f.invoke('run', { ...args, max_pages: 4 }, later), { code: 'REQUEST_CONFLICT' })
+  const done = await f.invoke(
+    'run',
+    { mode: 'resume', run_id: start.run_id, request_id: 'resume' },
+    later,
+  )
+  assert.equal(done.max_pages, 2)
+  assert.equal(done.retries, 0)
+  assert.equal(done.counts.records, 2)
+  assert.ok(done.stop_reasons.includes('page_budget'))
+  const explicit = await f.invoke(
+    'run',
+    { ...args, request_id: 'explicit', max_pages: 2, batch_size: 2 },
+    first,
+  )
+  assert.equal(explicit.counts.requests, 2)
+  assert.equal(explicit.status, 'partial')
+  const one = await f.invoke('run', { ...args, request_id: 'one', max_pages: 1 }, later)
+  assert.equal(one.counts.requests, 1)
+  assert.equal(one.max_pages, 1)
+})
+
+test('zero retries makes transient failures terminal on the first attempt', async (t) => {
+  const f = fixture(t)
+  const { p, config } = await f.start()
+  await f.save(p, config)
+  f.pages.set(site, new Problem('HTTP_503', 'unavailable'))
+  const result = await f.invoke(
+    'run',
+    { dataset_id: p.dataset_id, request_id: id() },
+    preferences(Config({ retries: 0 })),
+  )
+  assert.equal(result.counts.requests, 1)
+  assert.equal(result.counts.failed, 1)
+  assert.equal(result.can_resume, false)
+  assert.ok(result.stop_reasons.includes('HTTP_503'))
+})
+
+test('browser preview uses seconds from settings, respects explicit milliseconds and freezes them in the suggested rule', async (t) => {
+  const f = fixture(t)
+  f.pages.set(site, bookCards)
+  const settings = preferences(Config({ browserTimeoutSeconds: 12 }))
+  const p = await f.invoke(
+    'preview',
+    { ...bookPreview, entry_urls: [site], render: { mode: 'browser' } },
+    settings,
+  )
+  assert.equal(p.suggestion.candidate_config.sources[0].render.timeout_ms, 12000)
+  const offline = await f.invoke('preview', { draft_id: p.draft_id, field_intents: ['编号'] })
+  assert.equal(offline.suggestion.candidate_config.sources[0].render.timeout_ms, 12000)
+  const explicit = await f.invoke(
+    'preview',
+    { draft_id: p.draft_id, render: { mode: 'browser', timeout_ms: 2500 } },
+    settings,
+  )
+  assert.equal(explicit.suggestion.candidate_config.sources[0].render.timeout_ms, 2500)
+})
+
+test('shared page limit fetches details before more lists, and separate limits survive a pause', async (t) => {
+  const f = fixture(t)
+  const listing = (key, next = '') =>
+    `<main><article data-id="${key}"><a href="/${key}">detail</a></article>${next}</main>`
+  f.pages.set(site, listing('A', '<a rel="next" href="/second">Next</a>'))
+  f.pages.set(site + 'second', listing('B', '<span class="end"></span>'))
+  f.pages.set(site + 'A', html())
+  f.pages.set(site + 'B', html())
+  const { p, config } = await f.start()
+  const detail = await f.invoke('preview', {
+    draft_id: p.draft_id,
+    link_id: p.samples[0].candidate_links.find((l) => l.url === site + 'A').id,
+  })
+  const invalid = await f.invoke('revise', {
+    draft_id: p.draft_id,
+    expected_revision: detail.revision,
+    candidate_config: config,
+  })
+  assert.equal(invalid.publishable, false)
+  assert.equal(invalid.sample_checks[1].issue, 'missing_detail_config')
+  const src = config.sources[0]
+  src.list.pagination = { mode: 'next', next_selector: 'a[rel=next]', end_selector: '.end' }
+  src.detail = { container_selector: 'main' }
+  src.list.detail_link = { selector: 'a' }
+  src.mapping.date.page = 'detail'
+  await f.save({ ...detail, revision: invalid.revision }, config)
+  const shared = await f.execute(p, { max_pages: 2 })
+  assert.deepEqual(f.urls.slice(-2), [site, site + 'A'])
+  assert.equal(shared.counts.records, 1)
+  assert.equal((await f.read(p)).items[0].fields.date.quality, 'verified')
+  const separate = await f.invoke(
+    'run',
+    { dataset_id: p.dataset_id, request_id: id(), batch_size: 1, max_pages: 2 },
+    preferences(Config({ maxDetailPages: 2 })),
+  )
+  const resumed = await f.execute(p, { mode: 'resume', run_id: separate.run_id })
+  assert.equal(resumed.max_detail_pages, 2)
+  assert.equal(resumed.status, 'completed')
+  assert.equal(resumed.counts.requests, 4)
+  const small = await f.execute(p, { max_pages: 2, max_detail_pages: 1 })
+  assert.equal(small.counts.skipped, 1)
+  assert.ok(small.stop_reasons.includes('detail_page_budget'))
+})
+
+test('automatic pagination verifies the final counter or disabled next and does not guess from a missing link', async (t) => {
+  const f = fixture(t)
+  f.pages.set(
+    site,
+    bookCards +
+      '<ul class="pager"><li class="current">Page 1 of 2</li><li class="next"><a href="/p2">more</a></li></ul>',
+  )
+  const p = await f.invoke('preview', { ...bookPreview, entry_urls: [site] })
+  const config = p.suggestion.candidate_config
+  const pagination = config.sources[0].list.pagination
+  assert.ok(pagination.end_selector)
+  assert.equal(pagination.end_counter_selector, '.pager .current')
+  await f.save(p, config)
+  const cards = bookCards.replaceAll('data-id="', 'data-id="p2')
+  for (const [footer, status] of [
+    ['<li class="current">Page 2 of 2</li>', 'completed'],
+    ['<li class="next disabled"><a href="#">Next</a></li>', 'completed'],
+    ['<li class="current">Page 2 of 3</li>', 'partial'],
+    ['<li class="current">Page 2 of 2</li><li class="next"><a href="/p3">Next</a></li>', 'partial'],
+    ['', 'partial'],
+  ]) {
+    f.pages.set(site + 'p2', cards + '<ul class="pager">' + footer + '</ul>')
+    const run = await f.execute(p)
+    assert.equal(run.status, status, footer)
+    assert.equal(run.stop_reasons.includes('unknown_end'), status === 'partial')
+  }
+})
+
+test('Chinese lists distinguish category and title links, date metadata, separators and unrelated navigation', async (t) => {
+  const f = fixture(t)
+  const entry = (k) =>
+    `<li><div class="dd_lm"><a href="/category">栏目</a></div><div class="dd_bt"><a href="/t${k}">新闻${k}</a></div><div class="dd_time">12-16 11:20</div></li>`
+  const news =
+    '<div class="content_list"><ul>' +
+    entry(1) +
+    '<li class="nocontent"></li>' +
+    entry(2) +
+    '</ul></div>'
+  const policy =
+    '<ul id="policies">' +
+    [1, 2]
+      .map((i) => `<li><h4><a href="/t${i}">新闻${i}</a><span class="date">2026-12-15</span></h4></li>`)
+      .join('') +
+    '</ul>'
+  for (const [i, list] of [news, policy].entries()) {
+    f.pages.set(site, '<ul><li>首页</li><li>登录</li></ul>' + list)
+    const p = await f.invoke('preview', {
+      name: 'news' + i,
+      entry_urls: [site],
+      field_intents: ['标题', '链接', '日期'],
+    })
+    const v = await f.invoke('revise', suggested(p))
+    assert.ok(v.publishable)
+    assert.equal(v.rows.length, 2)
+    assert.equal(v.rows[0].fields.title.value, '新闻1')
+    assert.equal(v.rows[1].fields.url.value, site + 't2')
+    assert.equal(v.rows[0].fields.date.value, i ? '2026-12-15' : '12-16 11:20')
+  }
 })

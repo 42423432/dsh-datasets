@@ -83,6 +83,8 @@ export type Run = {
   updated_at: string
   jobs: Job[]
   budget: number
+  detailBudget?: number
+  retries?: number
   coverage: Coverage[]
   records: RecordRow[]
   changes: Change[]

@@ -18,20 +18,25 @@ import type { FetchPage } from './capture.js'
 import { discoverSources, proposeRepair, quality } from './suggest.js'
 import { replayHistory, selectHistory } from './replay.js'
 
-export const previewInput = z.object({
-  name: z.string().trim().min(1).max(120).optional(),
-  entry_urls: z.array(z.url()).min(1).max(20).optional(),
-  field_intents: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
-  dataset_id: z.string().optional(),
-  draft_id: z.string().optional(),
-  source_id: z.string().optional(),
-  link_id: z.string().optional(),
-  role: z.enum(['list', 'detail']).optional(),
-  repair_id: z.string().optional(),
-  render: renderSpec.optional(),
-  sample_next: z.boolean().optional(),
-  from_version_id: z.string().optional(),
-})
+export const previewInput = (timeoutSeconds: number) =>
+  z.object({
+    name: z.string().trim().min(1).max(120).optional(),
+    entry_urls: z.array(z.url()).min(1).max(20).optional(),
+    field_intents: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+    dataset_id: z.string().optional(),
+    draft_id: z.string().optional(),
+    source_id: z.string().optional(),
+    link_id: z.string().optional(),
+    role: z.enum(['list', 'detail']).optional(),
+    repair_id: z.string().optional(),
+    render: renderSpec
+      .extend({
+        timeout_ms: renderSpec.shape.timeout_ms.removeDefault().default(timeoutSeconds * 1000),
+      })
+      .optional(),
+    sample_next: z.boolean().optional(),
+    from_version_id: z.string().optional(),
+  })
 const exampleSpec = z
   .object({
     snapshot_id: z.string(),
@@ -58,7 +63,7 @@ export const publishInput = z.object({
 
 export async function preview(
   db: Store,
-  input: z.infer<typeof previewInput>,
+  input: z.infer<ReturnType<typeof previewInput>>,
   fetch: FetchPage,
   signal?: AbortSignal,
 ) {

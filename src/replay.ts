@@ -58,7 +58,7 @@ export function selectHistory(
     if (
       !coverage ||
       (!coverage.complete && !coverage.issues.includes('page_budget')) ||
-      coverage.issues.some((issue) => issue !== 'page_budget')
+      coverage.issues.some((issue) => issue !== 'page_budget' && issue !== 'detail_page_budget')
     )
       continue
     const jobs = (JSON.parse(String(item.jobs)) as Job[]).filter(

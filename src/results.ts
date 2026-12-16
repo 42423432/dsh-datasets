@@ -38,7 +38,7 @@ export const readInput = z.object({
     .optional(),
   sort: z.string().optional(),
   descending: z.boolean().optional(),
-  limit: z.int().min(1).max(100).default(15),
+  limit: z.int().min(1).max(100).optional(),
   cursor: z.string().optional(),
 })
 export const exportInput = z.object({
@@ -52,7 +52,7 @@ function published(db: Store, dataset: string, runId?: string) {
   check(r?.seq, 'No published results', 'NOT_FOUND')
   return r
 }
-export function read(db: Store, a: z.infer<typeof readInput>) {
+export function read(db: Store, a: z.infer<typeof readInput>, defaultLimit: number) {
   const [offsetToken, runToken, filterToken] = a.cursor?.split(':') ?? ['0']
   const signature = hash({ ...a, cursor: undefined, limit: undefined })
   check(!a.cursor || signature === filterToken, 'Cursor belongs to another query')
@@ -156,7 +156,7 @@ export function read(db: Store, a: z.infer<typeof readInput>) {
       }
     }
   }
-  const end = offset + a.limit
+  const end = offset + (a.limit ?? defaultLimit)
   return {
     items: items.slice(offset, end),
     total: items.length,

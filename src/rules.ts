@@ -63,6 +63,7 @@ const source = z
             mode: z.enum(['single', 'next', 'interaction']),
             next_selector: selector.optional(),
             end_selector: selector.optional(),
+            end_counter_selector: selector.optional(),
           })
           .strict(),
         detail_link: link.optional(),
@@ -201,11 +202,20 @@ export function normalize(raw: string, field: Field, base: string): Value {
   }
   return v
 }
+export function pageCounter(value: string) {
+  const match = /^(?:page\s*|第\s*)?(\d+)\s*(?:of|\/|页\s*共)\s*(\d+)\s*页?$/i.exec(value.trim())
+  if (!match) return
+  const current = Number(match[1]),
+    total = Number(match[2])
+  if (current > 0 && current <= total && Number.isSafeInteger(total)) return { current, total }
+}
 export function extract(snap: Snap, src: Source, fields: Field[]): PageResult {
   const $ = load(snap.html)
   const list = snap.role === 'list'
-  const root = $(list ? src.list.container_selector : src.detail!.container_selector)
   const bad = (issue: string): PageResult => ({ rows: [], issue, end: false })
+  const container = list ? src.list.container_selector : src.detail?.container_selector
+  if (!container) return bad('missing_detail_config')
+  const root = $(container)
   if (root.length !== 1) return bad('container_mismatch')
   const nodes = list ? root.find(src.list.row_selector) : root
   const empty = list && src.list.empty_selector && $(src.list.empty_selector).length > 0
@@ -278,9 +288,12 @@ export function extract(snap: Snap, src: Source, fields: Field[]): PageResult {
   const p = src.list.pagination
   if (p.mode === 'next') {
     const next = $(p.next_selector!)
-    const end = !!empty || !!(p.end_selector && $(p.end_selector).length)
+    const counter = p.end_counter_selector ? $(p.end_counter_selector) : undefined
+    const count = counter?.length === 1 ? pageCounter(counter.text()) : undefined
+    const disabled = !!(p.end_selector && $(p.end_selector).length)
+    const end = !!empty || (count ? count.current === count.total : disabled)
     result.end = end
-    if (next.length === 1 && next.attr('href') && !end) {
+    if (next.length === 1 && next.attr('href') && !end && !disabled) {
       try {
         result.next = urlOf(next.attr('href')!, snap.url)
       } catch {

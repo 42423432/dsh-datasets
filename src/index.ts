@@ -6,6 +6,9 @@ import { fetcher, type Web, type FetchPage } from './capture.js'
 import { preview, previewInput, revise, reviseInput, publish, publishInput } from './drafts.js'
 import { run, runInput } from './runner.js'
 import { read, readInput, exportInput, exportResults } from './results.js'
+import { Config, defaults, preferences, type Preferences, type PluginConfig } from './settings.js'
+
+export { Config }
 
 export const name = 'dsh-datasets'
 export const inject = ['tools', 'web', 'workingDirectory']
@@ -47,7 +50,7 @@ const tools: Record<string, { description: string; parameters: ParameterSchemaSp
   },
   dataset_revise: {
     description:
-      'Test saved HTML. Set use_suggestion=true for a preview candidate or to repair missing selectors with user-confirmed examples from affected_fields. Review quality and source_quality across all sampled rows. Otherwise pass candidate_config {schema_version:1,fields:[{id,label,type:"string"|"date"|"number"|"url",required:true}],sources:[{source_id,entry_url,key_fields:["id"],list:{container_selector,row_selector,empty_selector?,pagination:{mode:"single"|"next"|"interaction",next_selector?,end_selector?},detail_link?:{selector,attr:"href"}},detail?:{container_selector},render?,mapping:{id:{selector:":self",attr:"data-id"},title:{page:"list"|"detail",selector:"h2",read:"text"}},variants?:[{when,mapping}]}]}. Use preview IDs, CSS relative to each row, stable keys, exactly one of attr/read. Save user corrections using examples [{snapshot_id,locator:"0",field,expected}]. Report failures and revise before publishing.',
+      'Test saved HTML. Set use_suggestion=true for a preview candidate or to repair missing selectors with user-confirmed examples from affected_fields. Review quality and source_quality across all sampled rows. Otherwise pass candidate_config {schema_version:1,fields:[{id,label,type:"string"|"date"|"number"|"url",required:true}],sources:[{source_id,entry_url,key_fields:["id"],list:{container_selector,row_selector,empty_selector?,pagination:{mode:"single"|"next"|"interaction",next_selector?,end_selector?,end_counter_selector?},detail_link?:{selector,attr:"href"}},detail?:{container_selector},render?,mapping:{id:{selector:":self",attr:"data-id"},title:{page:"list"|"detail",selector:"h2",read:"text"}},variants?:[{when,mapping}]}]}. Use preview IDs, CSS relative to each row, stable keys, exactly one of attr/read. Save user corrections using examples [{snapshot_id,locator:"0",field,expected}]. Report failures and revise before publishing.',
     parameters: {
       ...revision,
       candidate_config: json,
@@ -67,7 +70,7 @@ const tools: Record<string, { description: string; parameters: ParameterSchemaSp
   },
   dataset_run: {
     description:
-      'Start a collection or update by dataset_id. Use pause/resume/cancel with run_id. Supply unique request_id per operation, reuse for transport retry. Resume paused batches until terminal unless user requests pause. Check coverage and repair_suggested before interpreting changes.',
+      'Start a collection or update by dataset_id. Use pause/resume/cancel with run_id. Omit limits for profile defaults. max_pages is per source. Set max_detail_pages=0 for a shared cap, or a separate positive detail page limit only when in scope. Supply unique request_id per operation, reuse for transport retry. Resume paused batches until terminal unless user requests pause. Check coverage and repair_suggested before interpreting changes.',
     parameters: {
       mode: { type: 'string', enum: ['start', 'resume', 'pause', 'cancel'] },
       dataset_id: str,
@@ -75,6 +78,7 @@ const tools: Record<string, { description: string; parameters: ParameterSchemaSp
       request_id: { ...str, required: true },
       batch_size: int,
       max_pages: int,
+      max_detail_pages: int,
     },
   },
   dataset_read: {
@@ -131,20 +135,21 @@ export async function call(
   tool: string,
   args: unknown,
   signal?: AbortSignal,
+  settings: Preferences = defaults,
 ) {
   const db = new Store(root)
   try {
     switch (tool) {
       case 'dataset_preview':
-        return await preview(db, previewInput.parse(args), fetch, signal)
+        return await preview(db, previewInput(settings.browserTimeoutSeconds).parse(args), fetch, signal)
       case 'dataset_revise':
         return db.tx(() => revise(db, reviseInput.parse(args)))
       case 'dataset_publish':
         return db.tx(() => publish(db, publishInput.parse(args)))
       case 'dataset_run':
-        return await run(db, runInput.parse(args), fetch, signal)
+        return await run(db, runInput.parse(args), fetch, signal, settings)
       case 'dataset_read':
-        return read(db, readInput.parse(args))
+        return read(db, readInput.parse(args), settings.readLimit)
       case 'dataset_export':
         return exportResults(db, exportInput.parse(args))
       default:
@@ -154,7 +159,7 @@ export async function call(
     db.db.close()
   }
 }
-export function apply(ctx: Context) {
+export function apply(ctx: Context, config: PluginConfig = Config({})) {
   for (const [tool, spec] of Object.entries(tools)) {
     ctx.tools.register(
       defineTool({
@@ -174,7 +179,14 @@ export function apply(ctx: Context) {
             )
             const root = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
             check(root, 'Open a local workspace', 'NO_WORKSPACE')
-            const result = await call(root, fetcher(ctx.web), tool, args, exec.signal)
+            const result = await call(
+              root,
+              fetcher(ctx.web),
+              tool,
+              args,
+              exec.signal,
+              preferences(config),
+            )
             return JSON.parse(JSON.stringify(result))
           } catch (e) {
             exec.signal?.throwIfAborted()

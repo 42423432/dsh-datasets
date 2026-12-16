@@ -2,6 +2,35 @@
 
 需要检查翻页规则、判断网页改版是否破坏旧数据，或查看草稿和版本报告时，参见[跨页检查与历史复验](automatic-replay.md)。
 
+## 插件设置
+
+在 DSH Web 的 **设置 → 网页采集** 中编辑。也可以打开 **插件 → dsh-datasets**，点击组件旁的配置按钮。修改后点「保存」，离开页面会丢弃未保存的修改。清空输入框或点「恢复默认」后保存，即可恢复该字段的继承值。
+
+| 设置 | 默认值 | 范围 | 何时生效 |
+|---|---:|---:|---|
+| 每个来源的页数上限 | 50 | 1–500 | 新任务开始时确定。默认合计列表页和详情页，可用 `max_pages` 覆盖。 |
+| 详情页上限 | 0 | 0–500 | 0 表示与列表页共用上限。正数表示每个来源允许额外采集的详情页数。可用 `max_detail_pages` 覆盖。 |
+| 每批任务数 | 8 | 1–50 | 每次开始或继续采集时读取。可用 `batch_size` 覆盖。 |
+| 失败重试次数 | 2 | 0–5 | 新任务采集时遇到限流、服务端错误或临时网络故障可重试。0 表示只请求一次。 |
+| 每次读取的条数 | 15 | 1–100 | 影响 `dataset_read` 的分页，`limit` 优先。导出不受影响。 |
+| 浏览器超时（秒） | 30 | 1–45 | 新的浏览器预览使用该值，显式的 `render.timeout_ms` 按毫秒优先。已保存的规则保留原超时。 |
+
+例如，`max_pages: 2` 和 `max_detail_pages: 40` 允许每个来源最多访问 2 个列表页和 40 个详情页。共用上限时，采集完一页列表后会优先访问该页的详情。重试同一个页面不重复计算页数。开始采集后，修改设置不会改变本轮的页数上限或重试次数。
+
+设置按 DSH profile 保存。Web 和 Headless 各自独立。需要在 Headless 中使用同样的默认值时，可在其 `cordis.patch.yml` 中配置以下条目。已有 `dsh-datasets` 条目时，合并其 `config` 字段。
+
+```yaml
+- id: dsh-datasets
+  name: dsh-datasets
+  config:
+    maxPages: 50
+    maxDetailPages: 0
+    batchSize: 8
+    retries: 2
+    readLimit: 15
+    browserTimeoutSeconds: 30
+```
+
 ## 从字段名生成规则
 
 Agent 可以为一个或多个公开列表页提交字段名称。下面的调用会从抓到的 HTML 中查找重复的卡片、列表项和表格行，尝试匹配表头、类名、属性和常见中英文名称。
@@ -54,6 +83,18 @@ Agent 可以为一个或多个公开列表页提交字段名称。下面的调�
   "render": { "mode": "browser", "ready_selector": ".product" }
 }
 ```
+
+## 采集问题排查
+
+| 提示 | 处理方式 |
+|---|---|
+| `POSSIBLE_FAKE_IP` | 域名解析到了非公网地址，如 198.18.0.0/15 或 fd00 开头的 IPv6 地址。若使用 fake-IP 代理，在代理的 DNS 设置中将目标域名加入 `fake-ip-filter`，确认它能解析到真实公网地址后再重试。插件继续拦截非公网地址。 |
+| `RENDER_UNAVAILABLE` | 优先检查 `DSH_DATASETS_CHROMIUM`，然后检查 Playwright 对应版本的 Chromium 以及系统常见安装位置的 Edge、Chrome 和 Chromium。若浏览器安装位置特殊，请将环境变量指向实际可执行文件，重新启动 DSH。 |
+| `missing_detail_config` | 草稿有详情页样本。补充 `detail.container_selector`、`list.detail_link` 和详情字段映射。只需要列表时可新建只采列表的草稿。 |
+| `unknown_end` | 检查 `next_selector`。可用 `end_selector` 指定末页标志，或用 `end_counter_selector` 指向显示 “Page 2 of 2” 等页码的元素。没有明确结束证据或信息矛盾时仍标记为 `partial`。 |
+| `page_budget` / `detail_page_budget` | 已达到相应页数上限。检查 `pages` 和 `coverage`，按需调整后新开一轮。未抓取的详情字段会标记为 `unverified`。 |
+
+动态列表先指定 `render.mode=browser`，用 `ready_selector` 等待实际列表行出现。自动识别普通链接翻页，JavaScript 按钮需要另行检查交互方式。缺少年份或时区的日期时间保留为原文。
 
 ## 用纠正样例修复选择器
 

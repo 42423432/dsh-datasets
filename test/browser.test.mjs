@@ -94,3 +94,35 @@ test(
     )
   },
 )
+
+test('browser discovery checks configured path, Playwright, system Edge and Chrome in order', async () => {
+  const { browserCandidates } = await import('../dist/capture.js')
+  const paths = browserCandidates(
+    'win32',
+    {
+      DSH_DATASETS_CHROMIUM: 'custom.exe',
+      'ProgramFiles(x86)': 'C:\\Program Files (x86)',
+      LOCALAPPDATA: 'C:\\Users\\Test\\AppData\\Local',
+    },
+    'missing-1259.exe',
+  )
+  assert.deepEqual(paths.slice(0, 2), ['custom.exe', 'missing-1259.exe'])
+  assert.ok(paths.includes('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'))
+  assert.ok(paths.includes('C:\\Users\\Test\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe'))
+  assert.ok(
+    browserCandidates('darwin', {}, 'missing').some((path) => path.endsWith('/MacOS/Microsoft Edge')),
+  )
+})
+test('synthetic DNS returns an actionable error without allowing local or mixed destinations', async () => {
+  const { checkAddresses } = await import('../dist/capture.js')
+  for (const address of ['198.18.0.1', '198.19.255.253', 'fd00::1234', '::ffff:198.18.2.1']) {
+    assert.throws(() => checkAddresses('public.example', ['1.1.1.1', address]), {
+      code: 'POSSIBLE_FAKE_IP',
+      message: /proxy DNS/,
+    })
+    assert.throws(() => checkAddresses(address, [address]), { code: 'BLOCKED_URL' })
+  }
+  for (const address of ['127.0.0.1', '::1', '192.168.1.1', '169.254.169.254', '10.0.0.1'])
+    assert.throws(() => checkAddresses('public.example', ['1.1.1.1', address]), { code: 'BLOCKED_URL' })
+  assert.doesNotThrow(() => checkAddresses('public.example', ['1.1.1.1']))
+})

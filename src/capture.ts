@@ -1,6 +1,8 @@
 import { lookup } from 'node:dns/promises'
 import ip from 'ipaddr.js'
 import { existsSync } from 'node:fs'
+import { isIP } from 'node:net'
+import { win32 } from 'node:path'
 import { chromium, type Page, type Route } from 'playwright-core'
 import { check, id, Problem, urlOf, hash, type Snap, type Render, type Source } from './rules.js'
 export interface Web {
@@ -28,13 +30,29 @@ export type FetchPage = (
   checkpoint?: (s: Snap, actions: number) => void,
 ) => Promise<Capture>
 
-export async function publicUrl(raw: string) {
-  const url = new URL(urlOf(raw))
-  const addresses = await lookup(url.hostname.replace(/^\[|\]$/g, ''), { all: true })
+export function checkAddresses(hostname: string, addresses: string[]) {
+  const ips = addresses.map((address) => ip.process(address))
+  // A proxy can synthesize these answers. They can equally point to a real
+  // private destination, so a diagnostic must never grant network access.
+  if (!isIP(hostname) && ips.some((ip) => /^(198\.(18|19)\.|fd00:)/.test(ip.toString())))
+    throw new Problem(
+      'POSSIBLE_FAKE_IP',
+      'Non-public DNS answer for ' +
+        hostname +
+        '. If using fake-IP DNS, exclude this hostname in the proxy DNS settings and retry with a public address.',
+    )
   check(
-    addresses.length && addresses.every((a) => ip.process(a.address).range() === 'unicast'),
+    ips.length && ips.every((ip) => ip.range() === 'unicast'),
     'Only public network destinations are allowed',
     'BLOCKED_URL',
+  )
+}
+export async function publicUrl(raw: string) {
+  const hostname = new URL(urlOf(raw)).hostname.replace(/^\[|\]$/g, '')
+  const addresses = await lookup(hostname, { all: true })
+  checkAddresses(
+    hostname,
+    addresses.map((a) => a.address),
   )
 }
 function snapshot(t: Target, url: string, html: string, step: number, action: string): Snap {
@@ -119,19 +137,55 @@ async function serveResource(route: Route, origin: string, signal: AbortSignal) 
   throw new Problem('RENDER_FAILED', 'Too many redirects')
 }
 
+export function browserCandidates(
+  platform = process.platform,
+  env = process.env,
+  bundled = chromium.executablePath(),
+) {
+  const paths = [env.DSH_DATASETS_CHROMIUM, bundled]
+  if (platform === 'win32') {
+    for (const root of [
+      env.ProgramFiles,
+      env['ProgramFiles(x86)'],
+      env.ProgramW6432,
+      env.LOCALAPPDATA,
+    ]) {
+      if (!root || !win32.isAbsolute(root)) continue
+      paths.push(
+        win32.join(root, 'Microsoft/Edge/Application/msedge.exe'),
+        win32.join(root, 'Google/Chrome/Application/chrome.exe'),
+        win32.join(root, 'Chromium/Application/chrome.exe'),
+      )
+    }
+  } else if (platform === 'darwin') {
+    paths.push(
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    )
+  } else {
+    paths.push(
+      '/usr/bin/chromium',
+      '/usr/bin/google-chrome',
+      '/usr/bin/microsoft-edge',
+      '/usr/bin/chromium-browser',
+    )
+  }
+  return [...new Set(paths.filter((p): p is string => !!p))]
+}
+
 async function browser(
   t: Target,
   r: Render,
   signal?: AbortSignal,
   checkpoint?: (s: Snap, actions: number) => void,
 ): Promise<Capture> {
-  const exe = [
-    process.env.DSH_DATASETS_CHROMIUM,
-    chromium.executablePath(),
-    '/usr/bin/chromium',
-    '/usr/bin/google-chrome',
-  ].find((p) => p && existsSync(p))
-  check(exe, 'Set DSH_DATASETS_CHROMIUM to a Chromium executable', 'RENDER_UNAVAILABLE')
+  const exe = browserCandidates().find((p) => existsSync(p))
+  check(
+    exe,
+    'Install Edge, Chrome or Chromium, or set DSH_DATASETS_CHROMIUM to the browser executable',
+    'RENDER_UNAVAILABLE',
+  )
   const instance = await chromium
     .launch({ executablePath: exe, headless: true, timeout: r.timeout_ms })
     .catch((e) => {
