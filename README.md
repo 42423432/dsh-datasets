@@ -4,7 +4,7 @@
 
 ## 安装
 
-适用于 DSH `0.3.0-rc.1` 和 `0.3.0-rc.2`。打开 **插件 → 添加插件**，输入 npm 包名 [`dsh-datasets`](https://www.npmjs.com/package/dsh-datasets)，安装后点击 **立即启用**。
+适用于 DSH `0.3.0` RC 系列（从 RC.1 起，已适配 RC.3）。打开 **插件 → 添加插件**，输入 npm 包名 [`dsh-datasets`](https://www.npmjs.com/package/dsh-datasets)，安装后点击 **立即启用**。
 
 在 **设置 → 网页采集** 调整页数、重试和浏览器超时。在 **插件 → 已安装** 刷新检查更新。通过 GitHub 安装的用户请在 **插件 → 发现** 更新，详见[安装与迁移](https://github.com/42423432/dsh-datasets/blob/main/docs/installation.md)。
 

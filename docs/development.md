@@ -33,7 +33,7 @@ node --test test/suggest.test.mjs test/replay.test.mjs
 
 ## 打包与发布
 
-编译后用 `npm pack --ignore-scripts --dry-run` 检查文件清单。正式发布请按[发布流程](release.md)生成经过验证的 GitHub 和 npm 安装文件。保持根目录的 `index.json` 和 `dsh-releases` 分支可访问，已安装的客户端会用它们检查更新。
+源码没有自动构建钩子。手动打包前先运行 `npm run build`，再用 `npm pack --ignore-scripts --dry-run` 检查文件清单。正式发布请按[发布流程](release.md)生成经过验证的 GitHub 和 npm 安装文件。保持根目录的 `index.json` 和 `dsh-releases` 分支可访问，已安装的客户端会用它们检查更新。
 
 ## 历史测试报告
 

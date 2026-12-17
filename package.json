@@ -1,11 +1,11 @@
 {
   "name": "dsh-datasets",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "Versioned web datasets for DeepSeek Harness with replayable corrections and field evidence",
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": "0.3.0-rc.1 || 0.3.0-rc.2"
+    "dsh": ">=0.3.0-rc.1 <0.3.0"
   },
   "main": "dist/index.js",
   "exports": {
@@ -36,23 +36,22 @@
   "scripts": {
     "build": "tsc",
     "test": "npm run build && node --test test/*.test.mjs",
-    "prepack": "npm run build",
     "release:prepare": "node scripts/prepare-release.mjs",
     "release:npm": "node scripts/npm-release.mjs"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.1 || 0.3.0-rc.2"
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <0.3.0"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "3.20.0",
+    "@deepseek-ai/schemastery": "3.20.1",
     "cheerio": "1.1.2",
     "ipaddr.js": "^2.2.0",
     "playwright-core": "^1.56.1",
     "zod": "^4.1.0"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-plugin-market-index": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-plugin-market-index": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.3",
     "@types/node": "^24.0.0",
     "domhandler": "^5.0.3",
     "prettier": "^3.6.2",

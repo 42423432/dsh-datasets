@@ -6,7 +6,7 @@ DSH 从默认分支根目录的 [index.json](../index.json) 读取版本列表�
 
 DSH「已安装」页只对通过 npm 包名安装的第三方插件批量查询版本，默认推荐正式版。GitHub 安装由「发现」页读取本索引。发布 Git 标签、上传压缩包或单独发布 npm 包，都不会改变已有安装的来源。
 
-在支持新版 DSH 前，先用该版本的客户端验证安装、升级和插件加载，再同步修改 `engines.dsh`、`@deepseek-ai/dsh-tools` 的 peer 范围与兼容性测试。DSH 优先检查 `engines.dsh`，发布脚本用它生成新版本索引，保留旧版的兼容声明。
+开发依赖中的 `dsh-tools` 和 `dsh-plugin-market-index` 固定到同一版 SDK。用目标客户端验证安装、升级和插件加载。扩展兼容范围时，同步修改 `engines.dsh`、`@deepseek-ai/dsh-tools` 的 peer 范围与兼容性测试。DSH 优先检查 `engines.dsh`，发布脚本用它生成新版本索引，保留旧版的兼容声明。
 
 ## 构建 GitHub 和 npm 共用的安装文件
 
@@ -14,7 +14,7 @@ DSH「已安装」页只对通过 npm 包名安装的第三方插件批量查询
 
 ```sh
 git fetch origin main dsh-releases
-npm ci
+npm ci --ignore-scripts
 npm version prerelease --preid=rc --no-git-tag-version
 git add package.json package-lock.json
 git commit -m "Bump plugin version"
