@@ -9,6 +9,8 @@ npm test
 
 `npm test` 先编译 TypeScript，再运行 `test/*.test.mjs`。浏览器测试会查找 `DSH_DATASETS_CHROMIUM`、Playwright 对应的 Chromium 或 `/usr/bin/chromium`。如果都不可用，相关用例会跳过。检查测试摘要中的 `skipped` 数量。
 
+直接从 GitHub 安装时，DSH 使用仓库里的 `dist/`。修改 `src/` 后运行 `npm test`，将生成的 JavaScript 和源码一起提交。如果删除或重命名源文件，同步移除旧的编译文件。
+
 ## 目录与入口
 
 | 位置 | 用途 |

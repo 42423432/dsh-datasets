@@ -1,6 +1,6 @@
 // Prepare a DSH Git release locally. Only the final, explicit Git push publishes it.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { marketInstallTarget, parseMarketIndex } from '@deepseek-ai/dsh-plugin-market-index'
@@ -47,7 +47,7 @@ if (validate().versions[0].version !== version)
 
 const temp = mkdtempSync(join(tmpdir(), 'dsh-release-'))
 try {
-  // Compile the exact source tree without copying local .env, dist or workspace data.
+  // Build only from the committed source tree.
   const cwd = join(temp, 'source')
   mkdirSync(cwd)
   const archive = execFileSync('git', ['archive', '--format=tar', source], {
@@ -57,7 +57,13 @@ try {
   const npm = (...args) =>
     execFileSync(process.execPath, [process.env.npm_execpath, ...args], { cwd, stdio: 'inherit' })
   npm('ci', '--ignore-scripts', '--no-audit', '--no-fund')
+  // GitHub installs use the committed files directly, without running a build.
+  const committed = join(temp, 'committed-dist')
+  renameSync(join(cwd, 'dist'), committed)
   npm('test')
+  execFileSync('git', ['diff', '--no-index', '--exit-code', '--stat', committed, join(cwd, 'dist')], {
+    stdio: 'inherit',
+  })
   npm('pack', '--ignore-scripts', '--pack-destination', temp)
   execFileSync('tar', ['-xzf', join(temp, name + '-' + version + '.tgz'), '-C', temp])
   const pkg = join(temp, 'package')

@@ -5,6 +5,7 @@
     "strict": true,
     "skipLibCheck": true,
     "outDir": "dist",
+    "newLine": "lf",
     "rootDir": "src",
     "noEmitOnError": true
   },
