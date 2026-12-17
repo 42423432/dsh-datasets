@@ -1,57 +1,23 @@
 # DSH Datasets
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的网页采集插件。用同一组字段名为多个网站分别生成采集规则，按来源检查样本质量，保存为可更新的数据集。支持跨页验证、历史快照回放、变更追踪和 CSV / SQLite 导出。
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的网页采集插件。告诉 Agent 你需要哪些字段，先预览样本，再把多个网站的数据保存到本地。后续采集可以比较历史快照、回查字段原文，并导出 CSV 或 SQLite。
 
-## 安装与更新
+## 安装
 
-适用于 DSH `0.3.0-rc.1` 和 `0.3.0-rc.2`。同一份配置只选一种安装方式。
+适用于 DSH `0.3.0` RC 系列（从 RC.1 起，已适配 RC.3）。打开 **插件 → 添加插件**，输入 npm 包名 [`dsh-datasets`](https://www.npmjs.com/package/dsh-datasets)，安装后点击 **立即启用**。
 
-### npm
-
-在 [npm 包页面](https://www.npmjs.com/package/dsh-datasets) 确认已发布且仓库指向 `42423432/dsh-datasets` 后，打开 **插件 → 添加插件**，输入包名 `dsh-datasets` 并启用。之后在 **插件 → 已安装** 刷新检查更新。若 npm 尚未上架，请使用下面的 GitHub 索引。
-
-从 GitHub 切换到 npm 时，先确认 npm 版本兼容，保留工作区的 `.dsh-datasets/` 并记下自定义设置。卸载原插件，再按包名安装一次。
-
-### GitHub 索引
-
-在客户端打开 **插件 → 实验性插件**，启用 **自定义插件索引**。
-
-1. 打开 **插件 → 发现 → 添加索引源**。
-2. 粘贴 `https://github.com/42423432/dsh-datasets`，文件路径和 Git 引用留空。
-3. 选择 **DSH Datasets 网页采集**，点击 **安装** 并启用。
-
-**GitHub 来源的更新入口是「插件 → 发现」**。选择此索引并刷新，有兼容的新版时点击 **更新**。「已安装」页的批量更新只检查按包名从 npm 安装的第三方插件。
-
-DSH 升到 RC.2 后，插件 RC.3 和 RC.4 会显示不兼容。通过本索引安装的用户可以在「发现」更新到 RC.5 或更高版本，无需放行旧版。
-
-**只看到「有新版本」，没有「更新」按钮？** 如果旧版来源是 `github:42423432/dsh-datasets`，末尾没有固定的 40 位提交号，需要迁移一次。本地 `.tgz`、目录、分支和标签安装也适用。
-
-1. 在「发现」确认本索引能显示兼容版本。保留工作区中的 `.dsh-datasets/`，记下自定义设置。
-2. 点击「有新版本」进入旧版详情，或在「已安装」中打开 `dsh-datasets`，卸载旧插件。
-3. 返回「发现」，从本索引点击「安装」和「立即启用」。以后直接在这里刷新并更新。
-
-在 **设置 → 网页采集** 调整采集参数。动态网页可通过 `DSH_DATASETS_CHROMIUM` 指定浏览器路径。参见[插件设置](docs/usage.md#插件设置)。
+在 **设置 → 网页采集** 调整页数、重试和浏览器超时。在 **插件 → 已安装** 刷新检查更新。通过 GitHub 安装的用户请在 **插件 → 发现** 更新，详见[安装与迁移](https://github.com/42423432/dsh-datasets/blob/main/docs/installation.md)。
 
 ## 快速开始
 
-在 DSH 中打开本地工作区，发送：
+在 DSH 里打开本地工作区，向 Agent 发送以下请求。
 
 > 从 https://books.toscrape.com/ 采集书名、价格和详情链接，用详情链接作为唯一标识。先展示 3 条样本，等我确认后再采集前两页，保存为“图书目录”并导出 CSV。
 
-之后在同一工作区更新数据：
+之后在同一工作区更新数据。
 
 > 更新“图书目录”的前两页，列出价格变化的书，附上新旧价格和原文链接。
 
-数据和导出文件保存在工作区的 `.dsh-datasets/` 目录。
+数据、网页快照和导出文件保存在工作区的 `.dsh-datasets/` 目录。
 
-## 开发
-
-使用 Node.js `24.22.3`。本地打包用于开发测试和离线安装。
-
-```sh
-npm ci
-npm test
-npm pack
-```
-
-[发布新版本](docs/release.md) · [工具与采集规则](docs/usage.md) · [静态页面示例](examples/node.json) · [动态页面示例](examples/quotes.json)
+[使用指南](https://github.com/42423432/dsh-datasets/blob/main/docs/usage.md) · [采集示例](https://github.com/42423432/dsh-datasets/tree/main/examples) · [跨页检查与历史复验](https://github.com/42423432/dsh-datasets/blob/main/docs/automatic-replay.md) · [开发与发布](https://github.com/42423432/dsh-datasets/blob/main/docs/development.md)
