@@ -1,4 +1,15 @@
+# Dependencies and build output
 node_modules/
 dist/
-.dsh-datasets/
 *.tgz
+*.tsbuildinfo
+coverage/
+
+# Local workspace data and configuration
+.dsh-datasets/
+.env
+.env.*
+!.env.example
+npm-debug.log*
+.DS_Store
+Thumbs.db
