@@ -4,9 +4,13 @@
 
 ## 安装
 
-适用于 DSH `0.3.0` RC 系列（从 RC.1 起，已适配 RC.4）。打开 **插件 → 添加插件**，输入 npm 包名 [`dsh-datasets`](https://www.npmjs.com/package/dsh-datasets)，安装后点击 **立即启用**。
+**使用 0.3.0 的自动识别功能，推荐通过 GitHub 索引安装。** 支持 DSH 0.3.0 RC.1 至 RC.4，无需安装脚本。
 
-在 **设置 → 网页采集** 调整页数、重试和浏览器超时。在 **插件 → 已安装** 刷新检查更新。通过 GitHub 安装的用户请在 **插件 → 发现** 更新，详见[安装与迁移](https://github.com/42423432/dsh-datasets/blob/main/docs/installation.md)。
+1. 在 **插件 → 实验性插件** 开启 **自定义插件索引**。
+2. 在 **插件 → 发现 → 添加索引源** 粘贴 `https://github.com/42423432/dsh-datasets`。
+3. 选择 **DSH Datasets 网页采集**，安装并启用。以后在 **发现** 刷新此索引即可检查更新。
+
+也可按 [npm 包名](https://www.npmjs.com/package/dsh-datasets)安装。两个渠道的发布进度可能不同，`0.2.1` 不含自动识别。详见[安装与迁移](https://github.com/42423432/dsh-datasets/blob/main/docs/installation.md)。
 
 ## 快速开始
 
@@ -18,6 +22,6 @@
 
 > 更新“图书目录”，看看哪些书降价了，附上新旧价格和原文链接。
 
-数据、网页快照和导出文件保存在工作区的 `.dsh-datasets/` 目录。
+在 **设置 → 网页采集** 调整自动识别、页数和重试次数。数据、网页快照和导出文件保存在工作区的 `.dsh-datasets/` 目录。
 
 [使用指南](https://github.com/42423432/dsh-datasets/blob/main/docs/usage.md) · [采集示例](https://github.com/42423432/dsh-datasets/tree/main/examples) · [跨页检查与历史复验](https://github.com/42423432/dsh-datasets/blob/main/docs/automatic-replay.md) · [开发与发布](https://github.com/42423432/dsh-datasets/blob/main/docs/development.md)

@@ -11,7 +11,7 @@
 
 在同一工作区依次发送下面两条请求。试用动态页面时，把文件名换成 `quotes.json`。保留文件中的 `<source_id>` 占位符，让 Agent 根据预览结果替换。
 
-> 读取 node.json，把 preview 交给 dataset_preview。用返回的 source_id 填入 candidate_config，再用 draft_id 和最新修订号调用 dataset_revise。展示前三条记录、主键和字段证据，先不要发布。
+> 按 node.json 的配置预览 Node.js 历史版本表。给我看前三条记录、主键和每个字段的网页原文，等我确认后再采集。
 
 核对列名、字段含义和样本值。若网页已改版，先修订规则，通过复验后再继续。
 

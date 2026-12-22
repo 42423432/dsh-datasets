@@ -38,10 +38,11 @@ node --test test/suggest.test.mjs test/replay.test.mjs
 
 源码没有自动构建钩子。手动打包前先运行 `npm run build`，再用 `npm pack --ignore-scripts --dry-run` 检查文件清单。正式发布请按[发布流程](release.md)生成经过验证的 GitHub 和 npm 安装文件。保持根目录的 `index.json` 和 `dsh-releases` 分支可访问，已安装的客户端会用它们检查更新。
 
-## 历史测试报告
+## 版本验证记录
 
 以下报告记录对应版本和当时的测试环境。当前版本的行为以[使用指南](usage.md)和本次测试结果为准。
 
+- [0.3.0 · 自动识别、构建一致性与两页图书采集](validation/0.3.0.md)
 - [0.2.0-rc.1 与 rc.2 · 规则推断、跨页检查与历史复验](validation/0.2.0-rc.1-2.md)
 - [0.1.2-rc.1 · 排序、样例修订和 CSV 导出回归测试](validation/0.1.2-rc.1.md)
 - [0.1.1 · 静态与动态页面验证](validation/0.1.1.md)
