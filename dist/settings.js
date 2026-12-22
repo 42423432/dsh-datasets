@@ -2,6 +2,7 @@ import schema from '@deepseek-ai/schemastery';
 const integer = (min, max, initial) => schema.number().step(1).min(min).max(max).default(initial).volatile();
 // DSH projects volatile fields into configForms and updates these references on save.
 export const Config = schema.object({
+    autoDetect: schema.boolean().default(true).volatile(),
     maxPages: integer(1, 500, 50),
     maxDetailPages: integer(0, 500, 0),
     batchSize: integer(1, 50, 8),

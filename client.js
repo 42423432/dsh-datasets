@@ -21,6 +21,8 @@ window.__ModuleLoader__.load({
     ]
     const zh = {
       title: '网页采集',
+      autoDetect: '自动识别采集需求',
+      autoDetectHint: '根据当前请求向 Agent 推荐合适的采集工具。关闭后仍可手动指定工具。',
       description: 'DSH Datasets 的默认设置。单次调用中指定的参数优先。',
       maxPages: '每个来源的页数上限',
       maxPagesHint: '与详情页共用或仅限制列表页。',
@@ -45,6 +47,9 @@ window.__ModuleLoader__.load({
     }
     const en = {
       title: 'Web datasets',
+      autoDetect: 'Detect collection requests',
+      autoDetectHint:
+        'Suggest tools to the agent for matching requests. Tools remain available when off.',
       description: 'Defaults for DSH Datasets. Explicit tool arguments take precedence.',
       maxPages: 'Pages per source',
       maxPagesHint: 'Includes detail pages unless a separate allowance is set.',
@@ -58,7 +63,8 @@ window.__ModuleLoader__.load({
       readLimit: 'Results per read',
       readLimitHint: 'Limits results sent to the agent. Exports include all rows.',
       browserTimeoutSeconds: 'Browser timeout (seconds)',
-      browserTimeoutSecondsHint: 'Applies to new browser previews. Saved rules keep their timeouts.',
+      browserTimeoutSecondsHint:
+        'Applies to new browser previews. Saved rules keep their timeouts.',
       overridden: 'Customized',
       reset: 'Reset to default',
       invalid: 'Enter an integer in this range',
@@ -111,6 +117,23 @@ window.__ModuleLoader__.load({
           SettingsForm,
           { labels, state, onSave: save, onDiscard: discard },
           h(
+            'label',
+            { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 12 } },
+            h('input', {
+              id: id + '-autoDetect',
+              type: 'checkbox',
+              checked: state.autoDetect.text === 'true',
+              disabled: !state.writable || state.saving,
+              onChange: (event) => edit('autoDetect', String(event.target.checked)),
+            }),
+            t('autoDetect'),
+          ),
+          h(
+            'p',
+            { style: { fontSize: 13, color: 'var(--dsw-alias-label-secondary)' } },
+            t('autoDetectHint'),
+          ),
+          h(
             'div',
             {
               style: {
@@ -160,9 +183,15 @@ window.__ModuleLoader__.load({
           },
         }
       })
+      specs.push({
+        field: 'autoDetect',
+        format: (value) => String(value !== false),
+        parse: (text) => ({ kind: 'set', value: text === 'true' }),
+      })
       const form = new SettingsFormModel(ctx.configForms.get(id), specs)
       const datasets = form.bind(() => ({
         ...form.shell(),
+        autoDetect: form.field('autoDetect'),
         ...Object.fromEntries(fields.map(([field]) => [field, form.field(field)])),
       }))
       ctx.effect(() => () => form.dispose(), 'datasets: form')
