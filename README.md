@@ -28,12 +28,10 @@
 2. 打开 **插件 → 发现 → 添加索引源**，粘贴 `https://github.com/42423432/dsh-datasets`。
 3. 选择 **DSH Datasets 网页采集**，安装并启用。后续在 **发现** 刷新该索引即可检查更新。
 
-[npm 版](https://www.npmjs.com/package/dsh-datasets) `0.2.1` 不含自动识别功能。如需此功能，请通过上述索引安装 `0.3.0`。详见[安装与迁移指南](https://github.com/42423432/dsh-datasets/blob/main/docs/installation.md)。
-
 ## 设置与数据
 
 在 **设置 → 网页采集** 中调整自动识别、页数上限和重试次数。自动识别默认开启，插件会向 Agent 推荐工具，由模型决定是否调用。
 
 数据集、网页快照和导出文件保存在当前工作区的 `.dsh-datasets/` 目录。
 
-[使用指南](https://github.com/42423432/dsh-datasets/blob/main/docs/usage.md) · [采集示例](https://github.com/42423432/dsh-datasets/tree/main/examples) · [跨页检查与历史复验](https://github.com/42423432/dsh-datasets/blob/main/docs/automatic-replay.md) · [开发与测试](https://github.com/42423432/dsh-datasets/blob/main/docs/development.md)
+[安装与更新](https://github.com/42423432/dsh-datasets/blob/main/docs/installation.md) · [使用指南](https://github.com/42423432/dsh-datasets/blob/main/docs/usage.md) · [采集示例](https://github.com/42423432/dsh-datasets/tree/main/examples) · [跨页检查与历史复验](https://github.com/42423432/dsh-datasets/blob/main/docs/automatic-replay.md) · [开发与测试](https://github.com/42423432/dsh-datasets/blob/main/docs/development.md)
