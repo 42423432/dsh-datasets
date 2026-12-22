@@ -16,6 +16,7 @@ npm test
 | 位置 | 用途 |
 | --- | --- |
 | [src/index.ts](../src/index.ts) · [cordis.patch.yml](../cordis.patch.yml) | 注册六个工具并加载 DSH 组合包 |
+| [src/intent.ts](../src/intent.ts) · [test/intent.test.mjs](../test/intent.test.mjs) | 当前请求的意图识别、工具可见性和后续操作测试 |
 | [client.js](../client.js) · [src/settings.ts](../src/settings.ts) | 客户端设置页、参数校验和默认值 |
 | [src/](../src/) | 抓取、规则推断、草稿、回放、任务执行、变更对比和本地存储 |
 | [test/](../test/) | 按功能组织的测试，公共页面样本和调用封装在 [fixtures.mjs](../test/fixtures.mjs) |

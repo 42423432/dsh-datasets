@@ -1,6 +1,6 @@
 {
   "name": "dsh-datasets",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "type": "module",
   "description": "Versioned web datasets for DeepSeek Harness with replayable corrections and field evidence",
   "engines": {
@@ -40,6 +40,7 @@
     "release:npm": "node scripts/npm-release.mjs"
   },
   "peerDependencies": {
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.1 <0.3.0",
     "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <0.3.0"
   },
   "dependencies": {
@@ -50,8 +51,11 @@
     "zod": "^4.1.0"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-plugin-market-index": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.3",
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-plugin-market-index": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.4",
     "@types/node": "^24.0.0",
     "domhandler": "^5.0.3",
     "prettier": "^3.6.2",

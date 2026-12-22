@@ -5,6 +5,7 @@ const integer = (min: number, max: number, initial: number) =>
 
 // DSH projects volatile fields into configForms and updates these references on save.
 export const Config = schema.object({
+  autoDetect: schema.boolean().default(true).volatile(),
   maxPages: integer(1, 500, 50),
   maxDetailPages: integer(0, 500, 0),
   batchSize: integer(1, 50, 8),

@@ -29,10 +29,13 @@ test('The package and Discover agree on the supported DSH clients', () => {
   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
   const range = manifest.engines.dsh
   assert.equal(range, manifest.peerDependencies['@deepseek-ai/dsh-tools'])
+  assert.equal(range, manifest.peerDependencies['@deepseek-ai/dsh-llm'])
   const sdk = manifest.devDependencies['@deepseek-ai/dsh-tools']
   assert.equal(sdk, manifest.devDependencies['@deepseek-ai/dsh-plugin-market-index'])
+  assert.equal(sdk, manifest.devDependencies['@deepseek-ai/dsh-llm'])
+  assert.equal(sdk, manifest.devDependencies['@deepseek-ai/dsh-agent'])
   const nextRc = semver.inc(sdk, 'prerelease', 'rc')
-  for (const version of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', sdk, nextRc]) {
+  for (const version of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', sdk, nextRc]) {
     assert.ok(semver.satisfies(version, range), version)
     assert.ok(semver.satisfies(version, range, { includePrerelease: true }), version)
   }

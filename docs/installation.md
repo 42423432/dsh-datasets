@@ -1,6 +1,6 @@
 # 安装与更新
 
-适用于 DSH `0.3.0` RC 系列（从 RC.1 起，已适配 RC.3）。同一个 DSH profile 选择一种安装来源。Web 和 Headless 各自管理插件与设置。
+适用于 DSH `0.3.0` RC 系列（从 RC.1 起，已适配 RC.4）。同一个 DSH profile 选择一种安装来源。Web 和 Headless 各自管理插件与设置。
 
 npm 包、GitHub 索引和当前 `main` 分支都包含预编译文件，无需运行安装脚本。推荐使用 npm 包名安装，方便客户端检查更新。
 
@@ -30,6 +30,14 @@ GitHub 安装的插件在 **插件 → 发现** 中更新。选择此索引并�
 2. 在当前 DSH 客户端的 **插件 → 已安装** 中卸载 `dsh-datasets`。
 3. 打开 **添加插件**，输入 npm 包名 `dsh-datasets`。安装后选择 **立即启用**，确认插件显示「运行中」。
 4. 如果需要保留 GitHub 来源，请在第 3 步改用上面的 GitHub 索引安装。
+
+也可以退出 DSH 后用官方 CLI 把旧 GitHub 来源换成 npm。先核对所用 profile 和 DSH 主目录，避免改到另一个客户端。以下命令适用于 Web 的 `web` profile，桌面端请按实际 profile 名和路径调整。
+
+```sh
+dsh plugin --profile web add dsh-datasets@latest --ignore-scripts --registry=https://registry.npmjs.org/
+```
+
+重启同一个 profile，检查插件来源和自定义设置。无需修改 `node_modules`。
 
 ## 版本兼容性
 

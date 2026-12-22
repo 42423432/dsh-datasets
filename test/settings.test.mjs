@@ -10,6 +10,7 @@ test('DSH 0.3 registers the six real tool definitions, rejects nonlocal sessions
   const { dir } = fixture(t)
   const tools = {}
   apply({
+    on() {},
     workingDirectory: { ensure: () => dir, host: () => undefined },
     tools: {
       register(tool) {
@@ -53,6 +54,7 @@ test('DSH config validates whole numbers and registered tools follow live prefer
   const tools = {}
   apply(
     {
+      on() {},
       workingDirectory: { ensure: () => f.dir, host: () => undefined },
       tools: {
         register(tool) {
